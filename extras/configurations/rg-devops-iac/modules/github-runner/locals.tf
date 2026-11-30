@@ -1,12 +1,12 @@
 locals {
   # Numeric ids of the GitHub repository and its owner, used in the OIDC subjects below.
   # Each id comes from its variable (var.github_repository_id, var.github_repository_owner_id) when set.
-  # If either is empty, the missing id is looked up from the GitHub API on each plan, using the repository in var.github_runner_url.
+  # If either is null, the missing id is looked up from the GitHub API on each plan, using the repository in var.github_runner_url.
   # The lookup is anonymous, so it works only for public repositories; set both variables for a private repository.
-  github_repository_lookup   = var.deployment_identity == "oidc" && (var.github_repository_id == "" || var.github_repository_owner_id == "")
+  github_repository_lookup   = var.deployment_identity == "oidc" && (var.github_repository_id == null || var.github_repository_owner_id == null)
   github_repository          = local.github_repository_lookup ? jsondecode(data.http.github_repository[0].response_body) : null
-  github_repository_id       = var.github_repository_id != "" ? var.github_repository_id : try(tostring(local.github_repository.id), "")
-  github_repository_owner_id = var.github_repository_owner_id != "" ? var.github_repository_owner_id : try(tostring(local.github_repository.owner.id), "")
+  github_repository_id       = var.github_repository_id != null ? tostring(var.github_repository_id) : try(tostring(local.github_repository.id), "")
+  github_repository_owner_id = var.github_repository_owner_id != null ? tostring(var.github_repository_owner_id) : try(tostring(local.github_repository.owner.id), "")
 
   # A GitHub OIDC subject identifies which repository and environment a GitHub Actions job runs in.
   # Each subject becomes a federated identity credential so matching jobs can sign in to Azure without a stored secret.

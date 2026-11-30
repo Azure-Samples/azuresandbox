@@ -92,8 +92,8 @@ module "naming" {
 # The runner token is needed only when the runner is registered, so a missing token is a warning, not an error.
 check "github_runner_token" {
   assert {
-    condition     = var.github_runner_token != ""
-    error_message = "github_runner_token is empty. It is required to register the GitHub Actions runner (on first deployment or when github_runner_token_version changes): run 'source modules/github-runner/scripts/new-runner-registration-token.sh'. Ignore this warning if the runner is already registered."
+    condition     = try(length(var.github_runner_token) > 0, false)
+    error_message = "github_runner_token is not set. It is required to register the GitHub Actions runner (on first deployment or when github_runner_token_version changes): run 'source modules/github-runner/scripts/new-runner-registration-token.sh'. Ignore this warning if the runner is already registered."
   }
 }
 #endregion

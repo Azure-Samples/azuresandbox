@@ -41,7 +41,7 @@ output "resource_names" {
 # The deployment identity, or null when var.deployment_identity is none.
 #   client_id:       Used as 'client_id' for Azure Sandbox applies with auth_mode = "managed_identity" or "oidc".
 #   github_subjects: The GitHub OIDC subjects accepted by its federated identity credentials, keyed by environment.
-#                    An empty map unless var.deployment_identity is oidc.
+#                    An empty map unless var.deployment_identity is oidc. Included for troubleshooting.
 #   principal_id:    The principal (object) id, used by grant-jit-roles.sh and grant-graph-permissions.sh.
 output "deployment_identity" {
   value = var.deployment_identity != "none" ? {

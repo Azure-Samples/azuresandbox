@@ -37,12 +37,12 @@ resource "azapi_resource" "github_runner" {
   sensitive_body = {
     properties = {
       protectedParameters = [
-        { name = "RUNNER_TOKEN", value = var.github_runner_token }
+        { name = "RUNNER_TOKEN", value = var.github_runner_token != null ? var.github_runner_token : "" }
       ]
     }
   }
 
-  # Sends sensitive_body only on create or when var.github_runner_token_version changes. See that variable.
+  # Sends sensitive_body only on create or when var.github_runner_token_version changes.
   sensitive_body_version = {
     "properties.protectedParameters" = tostring(var.github_runner_token_version)
   }
@@ -50,13 +50,6 @@ resource "azapi_resource" "github_runner" {
   timeouts {
     create = "90m"
     update = "90m"
-  }
-
-  lifecycle {
-    precondition {
-      condition     = var.github_runner_url != ""
-      error_message = "var.github_runner_url must be set."
-    }
   }
 }
 #endregion

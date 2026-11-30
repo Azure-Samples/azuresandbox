@@ -12,15 +12,17 @@ output "resource_names" {
 
 # The GitHub OIDC subjects accepted by the deployment identity's federated identity credentials, keyed by environment.
 # An empty map unless var.deployment_identity is oidc. The root module includes it in its deployment_identity output.
+# Included for troubleshooting.
 output "github_subjects" {
   value = local.github_oidc_subjects
 }
 
 # The GitHub Actions self-hosted runner.
-#   name:                                The name the runner is registered with.
+#   name:                                The name the runner is registered with. Included for troubleshooting.
 #   power_state_identity_client_id:      The client id of the runner power state identity, which the Sandbox deployment workflow uses to start and deallocate the VM.
 #                                        Null unless var.deployment_identity is oidc.
 #   power_state_identity_github_subject: The GitHub OIDC subject accepted by the runner power state identity's federated identity credential.
+#                                        Included for troubleshooting.
 #                                        Null unless var.deployment_identity is oidc.
 output "github_runner" {
   value = {

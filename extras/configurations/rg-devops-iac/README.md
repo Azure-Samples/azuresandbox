@@ -59,7 +59,7 @@ There are three separate personas associated with this configuration to support 
 
 Persona | Intent | Minimum Entra Role Required | Minimum Azure Role Required
 --- | --- | --- | ---
-**entra administrator** | Grants Microsoft Graph permissions to the deployment identity with `grant-graph-permissions.sh`. Needed only for sandboxes that enable `mssql`. | `Privileged Role Administrator` | N/A
+**entra administrator** | Grants Microsoft Graph permissions to the deployment identity with `grant-graph-permissions.sh`. Needed only for configurations that create and manage Microsoft Entra ID groups. | `Privileged Role Administrator` | N/A
 **devops administrator** | Deploys this configuration and manages its optional features. | N/A | `Contributor` and `Role Based Access Control Administrator` on the subscription \*
 **devops engineer** | Signs in to `jumplinux2` to run Terraform, optionally as the [deployment identity](#optional-deployment-identity). | N/A | `Reader` on the rg-devops-iac resource group and `Virtual Machine User Login` on `jumplinux2` \*\*
 
@@ -82,7 +82,7 @@ Use any of the Azure Sandbox [Terraform Execution Environments](../../../README.
 
 ## Getting Started
 
-Deploy this configuration from an interactive Terraform execution environment:
+Deploy this configuration from an interactive Terraform execution environment. To deploy it as a GitHub self-hosted runner for the Azure Sandbox deployment workflow, follow [Getting Started](./modules/github-runner/README.md#getting-started) in the github-runner module instead.
 
 * [Step 1: Log In](#step-1-log-in)
 * [Step 2: Clone the Repository](#step-2-clone-the-repository)
@@ -95,11 +95,13 @@ Deploy this configuration from an interactive Terraform execution environment:
 
 ### Step 1: Log In
 
-Sign in to Azure CLI as the **devops administrator** and select the subscription, as in the Azure Sandbox [Step 1: Log In](../../../README.md#step-1-log-in). If your roles are PIM eligible, activate them first. See [Personas and Role Assignments](#personas-and-role-assignments).
+Sign in to Azure CLI as the **devops administrator** and select the subscription, as in the Azure Sandbox [Step 1: Log In](../../../README.md#step-1-log-in).
 
 ```bash
 az login --use-device-code
 ```
+
+**NOTE:** Before continuing, the **devops administrator** confirms that their role assignments in [Personas and Role Assignments](#personas-and-role-assignments) are active on the subscription, and activates any that are PIM eligible.
 
 ### Step 2: Clone the Repository
 
@@ -397,7 +399,7 @@ When enabled, this feature adds the following:
   * `oidc`: federated with GitHub Actions. Requires `enable_github_runner = true`.
 * **Resource:** `azurerm_user_assigned_identity.deployment[0]` (`id-devops-dev-deployment`).
   * With `managed_identity`, it's attached to `jumplinux2`.
-  * With `oidc`, it's unattached and federated with GitHub Actions by the [github-runner](./modules/github-runner/README.md#oidc-federated-identity-credentials) module.
+  * With `oidc`, it isn't assigned to any Azure resource. GitHub Actions jobs sign in as it through federated identity credentials added by the [github-runner](./modules/github-runner/README.md#oidc-federated-identity-credentials) module.
 * **Outputs:**
   * `deployment_identity`: the identity's `client_id`, `principal_id` and GitHub OIDC subjects, or `null` when it isn't enabled.
   * `resource_ids` and `resource_names` also include `deployment_identity`.
@@ -412,7 +414,7 @@ Identity | User-assigned managed identity attached to `jumplinux2` \* | Not atta
 Who can use it | A **devops engineer** signed in to `jumplinux2` \*\* | Only workflow jobs in `deployment_identity_github_environments`
 Extra GitHub setup | None | [OIDC subject claim template](./modules/github-runner/README.md#oidc-subject-claim-template) and [GitHub environments](../../../CONTRIBUTING.md#deployment-environments-and-identities)
 
-\* `jumplinux2` sets `ARM_USE_MSI=true`, so a configuration with no `client_id` uses `jumplinux2`'s system-assigned identity, which can only access Terraform state by default. The **devops engineer** must set `client_id` to the deployment identity's.
+\* `jumplinux2` sets `ARM_USE_MSI=true` and `ARM_TENANT_ID`, so the [azurerm provider](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/guides/managed_service_identity) and [azurerm backend](https://developer.hashicorp.com/terraform/language/backend/azurerm) sign in with `jumplinux2`'s system-assigned managed identity unless a configuration overrides them. rg-devops-iac gives that identity access only to Terraform state. To sign in as the deployment identity, the **devops engineer** sets `client_id` from the `deployment_identity` output.
 
 \*\* Also any job on the optional [GitHub self-hosted runner](#optional-github-self-hosted-runner-configuration).
 
@@ -469,10 +471,10 @@ The github-runner module adds these variables:
 Variable | Default | Description
 --- | --- | ---
 deployment_identity_github_environments | `["sandbox-deployment", "sandbox-release-gate"]` | The GitHub Actions environments whose jobs can sign in as the deployment identity. One federated identity credential is created per environment. Only used when `deployment_identity` is `"oidc"`.
-enable_github_runner | false | Set to true to install and register the GitHub Actions self-hosted runner agent on `jumplinux2`. See [Self-Hosted Runner Registration](./modules/github-runner/README.md#self-hosted-runner-registration).
-github_repository_id | *(looked up)* | The numeric id of the GitHub repository, e.g. from `gh api repos/OWNER/NAME --jq .id`. Only used when `deployment_identity` is `"oidc"`. When empty, it is looked up from the repository in `github_runner_url`, which works only for public repositories.
-github_repository_owner_id | *(looked up)* | The numeric id of the user or organization that owns the GitHub repository, e.g. from `gh api repos/OWNER/NAME --jq .owner.id`. Only used when `deployment_identity` is `"oidc"`. When empty, it is looked up from the repository in `github_runner_url`, which works only for public repositories.
-github_runner_labels | `["azuresandbox"]` | Additional [labels](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/apply-labels) to apply to the GitHub Actions self-hosted runner. Labels route workflow jobs to self-hosted runners.
+enable_github_runner | false | Set to true to install and register the GitHub Actions self-hosted runner agent on `jumplinux2`. Requires `deployment_identity` to be `managed_identity` or `oidc`. See [Runner Installation](./modules/github-runner/README.md#runner-installation).
+github_repository_id | *(looked up)* | The numeric id of the GitHub repository, e.g. from `gh api repos/OWNER/NAME --jq .id`. Only used when `deployment_identity` is `"oidc"`. When null, it is looked up from the repository in `github_runner_url`, which works only for public repositories.
+github_repository_owner_id | *(looked up)* | The numeric id of the user or organization that owns the GitHub repository, e.g. from `gh api repos/OWNER/NAME --jq .owner.id`. Only used when `deployment_identity` is `"oidc"`. When null, it is looked up from the repository in `github_runner_url`, which works only for public repositories.
+github_runner_labels | `["azuresandbox"]` | [Labels](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/apply-labels) that route GitHub Actions workflow jobs to the self-hosted runner, in addition to the default `self-hosted`, `linux` and `x64` labels.
 github_runner_power_state_environment | `sandbox-runner-power-state` | The GitHub Actions environment whose jobs can sign in as the runner power state identity, which starts and stops `jumplinux2` for workflow runs. Only used when `deployment_identity` is `"oidc"`.
 github_runner_token | | Ephemeral. The runner registration token used to register the self-hosted runner (expires after 1 hour), e.g. from `modules/github-runner/scripts/new-runner-registration-token.sh`. Set using the environment variable `TF_VAR_github_runner_token` for both `terraform plan` and `terraform apply`. Never stored in Terraform state or the saved plan. Needed only to register the runner.
 github_runner_token_version | 1 | The version of the write-only `github_runner_token`, required because Terraform can't detect changes to write-only values.
@@ -482,7 +484,7 @@ When `deployment_identity` is `oidc`, the `resource_ids` and `resource_names` ou
 
 Name | Comments
 --- | ---
-github_runner | The runner's registered name and, for `oidc`, its power state identity's client id and GitHub OIDC subject, or `null` when `enable_github_runner` is false.
+github_runner | The runner's registered name and, for `oidc`, its power state identity's client id and GitHub OIDC subject, or `null` when `enable_github_runner` is false. The client id sets the `RUNNER_POWER_STATE_CLIENT_ID` environment secret. The other fields are included for troubleshooting.
 
 ### Optional: Custom Images
 

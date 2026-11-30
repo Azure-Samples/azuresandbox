@@ -249,8 +249,8 @@ terraform {
 
 | Step | Task | Who | Modes | Details |
 | --- | --- | --- | --- | --- |
-| 1 | Create a runner registration token | DevOps administrator, as a repository administrator | Both | [Self-Hosted Runner Registration](extras/configurations/rg-devops-iac/modules/github-runner/README.md#self-hosted-runner-registration) |
-| 2 | Apply rg-devops-iac with the [workflow configuration](#workflow-configuration) | DevOps administrator, with `Contributor` and `Role Based Access Control Administrator` | Both | [Getting Started](extras/configurations/rg-devops-iac/README.md#getting-started) |
+| 1 | Create a runner registration token | DevOps administrator, as a repository administrator | Both | [Step 3: Create a Registration Token](extras/configurations/rg-devops-iac/modules/github-runner/README.md#step-3-create-a-registration-token) |
+| 2 | Apply rg-devops-iac with the [workflow configuration](#workflow-configuration) | DevOps administrator, with `Contributor` and `Role Based Access Control Administrator` | Both | [Getting Started](extras/configurations/rg-devops-iac/modules/github-runner/README.md#getting-started) |
 | 3 | Grant Microsoft Graph permissions | Entra administrator, with Privileged Role Administrator | Both, `mssql` only | [Microsoft Graph Permissions](extras/configurations/rg-devops-iac/README.md#microsoft-graph-permissions) |
 | 4 | Check or set the OIDC subject claim template | Repository administrator | `oidc` | [OIDC Subject Claim Template](extras/configurations/rg-devops-iac/modules/github-runner/README.md#oidc-subject-claim-template) |
 | 5 | Add the power state secrets to `sandbox-runner-power-state` | Repository administrator | `oidc` | [Runner power state jobs](#runner-power-state-jobs) |
