@@ -1,11 +1,28 @@
+# Valid combinations of deployment_identity and enable_github_runner:
+# - none, runner off:             no deployment identity is created.
+# - managed_identity, runner off: terminal applies on jumplinux2.
+# - managed_identity, runner on:  terminal applies, or the Sandbox deployment workflow with SANDBOX_AUTH_MODE = managed_identity.
+# - oidc, runner on:              the Sandbox deployment workflow with SANDBOX_AUTH_MODE = oidc.
+# oidc without the runner is rejected, because its federated identity credentials are created by the github-runner module.
+# The runner with none is rejected, because the Sandbox deployment workflow needs a deployment identity.
 variable "deployment_identity" {
   type        = string
-  description = "The deployment identity to create for Azure Sandbox applies. Use none for no identity; managed_identity for an identity attached to the Linux virtual machine, with time-bound roles the devops administrator grants before each apply (auth_mode = \"managed_identity\"); or oidc for an identity that GitHub Actions workflows sign in as, with time-bound roles the devops administrator grants before each run (auth_mode = \"oidc\")."
+  description = "The deployment identity to create for Terraform applies, such as Azure Sandbox. Use none for no identity; managed_identity for an identity attached to the Linux virtual machine, with time-bound roles the devops administrator grants before each apply (auth_mode = \"managed_identity\"); or oidc for an identity that GitHub Actions workflows on the self-hosted runner sign in as, with time-bound roles the devops administrator grants before each run (auth_mode = \"oidc\"). oidc requires var.enable_github_runner."
   default     = "none"
 
   validation {
     condition     = contains(["none", "managed_identity", "oidc"], var.deployment_identity)
     error_message = "deployment_identity must be one of: none, managed_identity or oidc."
+  }
+
+  validation {
+    condition     = var.deployment_identity != "oidc" || var.enable_github_runner
+    error_message = "deployment_identity = \"oidc\" requires enable_github_runner = true. Its federated identity credentials and runner power state identity are used only by the Sandbox deployment workflow on the self-hosted runner."
+  }
+
+  validation {
+    condition     = var.deployment_identity != "none" || !var.enable_github_runner
+    error_message = "enable_github_runner = true requires deployment_identity = \"managed_identity\" or \"oidc\". The Sandbox deployment workflow on the self-hosted runner signs in as the deployment identity."
   }
 }
 
@@ -22,7 +39,7 @@ variable "deployment_identity_github_environments" {
 
 variable "enable_github_runner" {
   type        = bool
-  description = "Set to true to install and register the GitHub Actions self-hosted runner agent on the Linux virtual machine, false to skip it."
+  description = "Set to true to install and register the GitHub Actions self-hosted runner agent on the Linux virtual machine, false to skip it. Requires var.deployment_identity to be managed_identity or oidc."
   default     = false
 }
 
@@ -43,30 +60,30 @@ variable "entra_tenant_id" {
 }
 
 variable "github_repository_id" {
-  type        = string
-  description = "The numeric id of the GitHub repository, e.g. from 'gh api repos/OWNER/NAME --jq .id'. Only used when var.deployment_identity is oidc. When empty, it is looked up from the repository in var.github_runner_url, which works only for public repositories."
-  default     = ""
+  type        = number
+  description = "The numeric id of the GitHub repository, e.g. from 'gh api repos/OWNER/NAME --jq .id'. Only used when var.deployment_identity is oidc. When null, it is looked up from the repository in var.github_runner_url, which works only for public repositories."
+  default     = null
 
   validation {
-    condition     = var.github_repository_id == "" || can(regex("^[0-9]+$", var.github_repository_id))
-    error_message = "Must be empty or a numeric GitHub repository id."
+    condition     = var.github_repository_id == null || try(var.github_repository_id > 0 && floor(var.github_repository_id) == var.github_repository_id, false)
+    error_message = "Must be null or a positive whole number."
   }
 }
 
 variable "github_repository_owner_id" {
-  type        = string
-  description = "The numeric id of the user or organization that owns the GitHub repository, e.g. from 'gh api repos/OWNER/NAME --jq .owner.id'. Only used when var.deployment_identity is oidc. When empty, it is looked up from the repository in var.github_runner_url, which works only for public repositories."
-  default     = ""
+  type        = number
+  description = "The numeric id of the user or organization that owns the GitHub repository, e.g. from 'gh api repos/OWNER/NAME --jq .owner.id'. Only used when var.deployment_identity is oidc. When null, it is looked up from the repository in var.github_runner_url, which works only for public repositories."
+  default     = null
 
   validation {
-    condition     = var.github_repository_owner_id == "" || can(regex("^[0-9]+$", var.github_repository_owner_id))
-    error_message = "Must be empty or a numeric GitHub user or organization id."
+    condition     = var.github_repository_owner_id == null || try(var.github_repository_owner_id > 0 && floor(var.github_repository_owner_id) == var.github_repository_owner_id, false)
+    error_message = "Must be null or a positive whole number."
   }
 }
 
 variable "github_runner_labels" {
   type        = list(string)
-  description = "Additional labels to apply to the GitHub Actions self-hosted runner. Only used when var.enable_github_runner is true."
+  description = "Labels that route GitHub Actions workflow jobs to the GitHub Actions self-hosted runner, in addition to the default self-hosted, linux and x64 labels."
   default     = ["azuresandbox"]
 
   validation {
@@ -96,7 +113,7 @@ variable "github_runner_token" {
   description = "The GitHub runner registration token used to register the self-hosted runner (expires after 1 hour), e.g. from 'modules/github-runner/scripts/new-runner-registration-token.sh'. Set using the environment variable 'TF_VAR_github_runner_token' for both 'terraform plan' and 'terraform apply'. Ephemeral: never stored in Terraform state or the saved plan. Required only when the runner is registered (on first deployment or when var.github_runner_token_version changes)."
   sensitive   = true
   ephemeral   = true
-  default     = ""
+  default     = null
 }
 
 # Controls when the ephemeral github_runner_token is sent to the VM. Terraform can't store an ephemeral value
@@ -121,7 +138,7 @@ variable "github_runner_url" {
   }
 
   validation {
-    condition     = var.deployment_identity != "oidc" || (var.github_repository_id != "" && var.github_repository_owner_id != "") || var.github_runner_url != ""
+    condition     = var.deployment_identity != "oidc" || (var.github_repository_id != null && var.github_repository_owner_id != null) || var.github_runner_url != ""
     error_message = "Must be set when deployment_identity is oidc, unless github_repository_id and github_repository_owner_id are both set."
   }
 }
