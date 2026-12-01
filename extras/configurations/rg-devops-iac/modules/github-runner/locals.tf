@@ -1,53 +1,12 @@
 locals {
-  # Allow-list of Azure RBAC roles the deployment identity may assign or remove using it's 
-  # "Role Based Access Control Administrator" role assignment. Names must match built-in role names exactly. 
-  # This set is specific to the Azure Sandbox configuration, grouped by the module that first needs each role. 
-  # You can replace it with the roles your configuration assigns.
-  deployment_identity_assignable_roles = [
-    # vnet_shared
-    "Key Vault Secrets Officer",
-
-    # vnet_app
-    "Key Vault Secrets User",
-    "Monitoring Reader",
-    "Storage Account Contributor",
-    "Storage Blob Data Contributor",
-    "Storage Blob Data Reader",
-    "Storage File Data Privileged Contributor",
-
-    # vm_jumpbox_linux, vm_mssql_win, mssql, mysql, vwan: no additional roles
-
-    # avd (extra module)
-    "Desktop Virtualization User",
-    "Virtual Machine User Login",
-
-    # petstore (extra module)
-    "AcrPull",
-    "AcrPush",
-    "Monitoring Metrics Publisher",
-
-    # vnet_onprem (extra module): no additional roles
-  ]
-
-  deployment_identity_role_ids = join(", ", [
-    for role in local.deployment_identity_assignable_roles : data.azurerm_role_definition.deployment_identity_assignable[role].role_definition_id
-  ])
-
-  # ABAC condition on the deployment identity's Role Based Access Control Administrator assignment. It restricts the
-  # roles the identity can assign or remove to the allow-list above, so it can't grant privileged roles such as Owner.
-  deployment_identity_rbac_condition = join(" AND ", [
-    "((NOT ActionMatches{'Microsoft.Authorization/roleAssignments/write'}) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${local.deployment_identity_role_ids}}))",
-    "((NOT ActionMatches{'Microsoft.Authorization/roleAssignments/delete'}) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${local.deployment_identity_role_ids}}))",
-  ])
-
   # Numeric ids of the GitHub repository and its owner, used in the OIDC subjects below.
   # Each id comes from its variable (var.github_repository_id, var.github_repository_owner_id) when set.
-  # If either is empty, the missing id is looked up from the GitHub API on each plan, using the repository in var.github_runner_url.
+  # If either is null, the missing id is looked up from the GitHub API on each plan, using the repository in var.github_runner_url.
   # The lookup is anonymous, so it works only for public repositories; set both variables for a private repository.
-  github_repository_lookup   = var.deployment_identity == "oidc" && (var.github_repository_id == "" || var.github_repository_owner_id == "")
+  github_repository_lookup   = var.deployment_identity == "oidc" && (var.github_repository_id == null || var.github_repository_owner_id == null)
   github_repository          = local.github_repository_lookup ? jsondecode(data.http.github_repository[0].response_body) : null
-  github_repository_id       = var.github_repository_id != "" ? var.github_repository_id : try(tostring(local.github_repository.id), "")
-  github_repository_owner_id = var.github_repository_owner_id != "" ? var.github_repository_owner_id : try(tostring(local.github_repository.owner.id), "")
+  github_repository_id       = var.github_repository_id != null ? tostring(var.github_repository_id) : try(tostring(local.github_repository.id), "")
+  github_repository_owner_id = var.github_repository_owner_id != null ? tostring(var.github_repository_owner_id) : try(tostring(local.github_repository.owner.id), "")
 
   # A GitHub OIDC subject identifies which repository and environment a GitHub Actions job runs in.
   # Each subject becomes a federated identity credential so matching jobs can sign in to Azure without a stored secret.
