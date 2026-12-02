@@ -202,6 +202,7 @@ rg-devops-iac `terraform.tfvars` (see [Optional: GitHub Self-Hosted Runner Confi
 | --- | --- | --- |
 | `enable_github_runner` | `true` | `true` |
 | `deployment_identity` | `"managed_identity"` | `"oidc"` |
+| `enable_graph_reader_identity` | `true` | `true` |
 | `deployment_identity_github_environments` | Not used | Default |
 | `github_runner_power_state_environment` | Not used | Default |
 | `github_repository_id`, `github_repository_owner_id` | Not used | Set for a private repository |
@@ -240,6 +241,7 @@ terraform {
 | --- | --- |
 | `auth_mode` | `"managed_identity"` or `"oidc"`, matching `SANDBOX_AUTH_MODE` |
 | `client_id` | `client_id` from the rg-devops-iac `deployment_identity` output |
+| `graph_reader_identity_id` | `id` from the rg-devops-iac `graph_reader_identity` output. Required when a module that uses the [graph reader identity](README.md#graph-reader-identity) is enabled. |
 | `entra_tenant_id`, `subscription_id` | The same values as in `SANDBOX_BACKEND_HCL` |
 | `operator_object_id` | The sandbox's [operator](README.md#personas-and-role-assignments), who is granted data-plane roles on the sandbox's key vault and storage account |
 | `enable_module_*` (base) | Release runs: all six `true`. Manual runs: any, with `enable_module_vnet_app = true`. |
@@ -251,7 +253,7 @@ terraform {
 | --- | --- | --- | --- | --- |
 | 1 | Create a runner registration token | DevOps administrator, as a repository administrator | Both | [Step 3: Create a Registration Token](extras/configurations/rg-devops-iac/modules/github-runner/README.md#step-3-create-a-registration-token) |
 | 2 | Apply rg-devops-iac with the [workflow configuration](#workflow-configuration) | DevOps administrator, with `Contributor` and `Role Based Access Control Administrator` | Both | [Getting Started](extras/configurations/rg-devops-iac/modules/github-runner/README.md#getting-started) |
-| 3 | Grant Microsoft Graph permissions | Entra administrator, with Privileged Role Administrator | Both, `mssql` only | [Microsoft Graph Permissions](extras/configurations/rg-devops-iac/README.md#microsoft-graph-permissions) |
+| 3 | Grant Microsoft Graph permissions | Entra administrator, with Privileged Role Administrator | Both, `mssql` only | [Granting Microsoft Graph Permissions](extras/configurations/rg-devops-iac/README.md#optional-granting-microsoft-graph-permissions) |
 | 4 | Check or set the OIDC subject claim template | Repository administrator | `oidc` | [OIDC Subject Claim Template](extras/configurations/rg-devops-iac/modules/github-runner/README.md#oidc-subject-claim-template) |
 | 5 | Add the power state secrets to `sandbox-runner-power-state` | Repository administrator | `oidc` | [Runner power state jobs](#runner-power-state-jobs) |
 | 6 | Set `SANDBOX_BACKEND_HCL`, `SANDBOX_TFVARS_HCL` and `SANDBOX_AUTH_MODE` | Repository administrator | Both | [Workflow configuration](#workflow-configuration) |
@@ -445,7 +447,7 @@ The `sandbox` job checks out the release candidate and runs its deployment scrip
 6. **Pinned SHA and recheck after approval.** The job checks out the head SHA recorded when the run started, never a branch name. Before checkout, it confirms that the PR is still open and ready, its head and base SHAs haven't changed, and this attempt still owns a passing `release-static-ci`. A push after approval stops the run before checkout, and the new commit starts a new run that needs its own approval.
 7. **No stored credentials and a limited token.** Checkout uses `persist-credentials: false`. The job's `GITHUB_TOKEN` has only `contents: read`, `pull-requests: read` and `statuses: read`, plus `id-token: write` for OIDC. It can't push, change PRs or publish statuses.
 8. **Statuses published separately.** Required statuses are published only by separate GitHub-hosted jobs that never run candidate code. They report success only when every stage succeeded and the JSON evidence passed. Anything missing, skipped or cancelled is reported as a failure.
-9. **Limited Azure access.** The deployment identity holds no standing Azure RBAC roles. The devops administrator grants time-bound roles before each run ([deployment roles](extras/configurations/rg-devops-iac/README.md#deployment-roles)). A condition limits its role assignments to the sandbox's own roles, and its Microsoft Graph permissions are limited to those listed in [Microsoft Graph permissions](extras/configurations/rg-devops-iac/README.md#microsoft-graph-permissions). The workflow signs in with GitHub OIDC, and the identity's federated credentials trust only this repository's deployment environments, which admit only `main`.
+9. **Limited Azure access.** The deployment identity holds no standing Azure RBAC roles. The devops administrator grants time-bound roles before each run ([deployment roles](extras/configurations/rg-devops-iac/README.md#deployment-roles)). A condition limits its role assignments to the sandbox's own roles, and its Microsoft Graph permissions are limited to those listed in [security group permissions](extras/configurations/rg-devops-iac/README.md#security-group-permissions). The workflow signs in with GitHub OIDC, and the identity's federated credentials trust only this repository's deployment environments, which admit only `main`.
 10. **One deployment at a time.** The `sandbox` job uses a single concurrency group, so deployments run one after another on the self-hosted runner.
 
 #### Part 4: new patterns and mitigations

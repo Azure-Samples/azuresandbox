@@ -1258,7 +1258,7 @@ if ($runIntegration) {
             Parameters   = @{
                 MysqlServerFqdn   = $fqdns['mysql_server']
                 MysqlDatabaseName = $resourceNames['mysql_db']
-                KeyVaultName      = $resourceNames['key_vault']
+                MysqlUserName     = $resourceNames['virtual_machine_jumpwin1']
             }
         }
         @{

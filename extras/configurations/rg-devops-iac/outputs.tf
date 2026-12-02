@@ -12,6 +12,7 @@ output "resource_ids" {
       virtual_network            = azurerm_virtual_network.this.id
     },
     var.deployment_identity != "none" ? { deployment_identity = azurerm_user_assigned_identity.deployment[0].id } : {},
+    var.enable_graph_reader_identity ? { graph_reader_identity = azurerm_user_assigned_identity.graph_reader[0].id } : {},
     length(module.github_runner) > 0 ? module.github_runner[0].resource_ids : {},
     var.enable_image_gallery ? module.image_gallery[0].resource_ids : {},
     module.vm_jumpbox_linux.resource_ids
@@ -32,6 +33,7 @@ output "resource_names" {
       virtual_network            = azurerm_virtual_network.this.name
     },
     var.deployment_identity != "none" ? { deployment_identity = azurerm_user_assigned_identity.deployment[0].name } : {},
+    var.enable_graph_reader_identity ? { graph_reader_identity = azurerm_user_assigned_identity.graph_reader[0].name } : {},
     length(module.github_runner) > 0 ? module.github_runner[0].resource_names : {},
     var.enable_image_gallery ? module.image_gallery[0].resource_names : {},
     module.vm_jumpbox_linux.resource_names
@@ -48,6 +50,16 @@ output "deployment_identity" {
     client_id       = azurerm_user_assigned_identity.deployment[0].client_id
     github_subjects = length(module.github_runner) > 0 ? module.github_runner[0].github_subjects : {}
     principal_id    = azurerm_user_assigned_identity.deployment[0].principal_id
+  } : null
+}
+
+# The graph reader identity, or null when var.enable_graph_reader_identity is false.
+#   id:           Used by configurations to attach the identity, for example Azure Sandbox's 'graph_reader_identity_id'.
+#   principal_id: The principal (object) id, used by grant-graph-permissions.sh.
+output "graph_reader_identity" {
+  value = var.enable_graph_reader_identity ? {
+    id           = azurerm_user_assigned_identity.graph_reader[0].id
+    principal_id = azurerm_user_assigned_identity.graph_reader[0].principal_id
   } : null
 }
 

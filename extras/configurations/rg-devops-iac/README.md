@@ -24,6 +24,7 @@ This configuration provides a secure, isolated Terraform execution environment f
   * Managed identity access to a pre-configured Terraform state backend (Azure Blob Storage).
   * Pre-installed Azure CLI, PowerShell and Azure PowerShell for custom automation.
   * Optional deployment identity for secretless, least-privilege Terraform applies, such as Azure Sandbox. See [Optional: Deployment Identity](#optional-deployment-identity).
+  * Optional graph reader identity, so Azure resources can look up Microsoft Entra principals without the deploying identity needing permission to grant Microsoft Graph permissions. See [Optional: Graph Reader Identity](#optional-graph-reader-identity).
 * **Network isolation**
   * Virtual network, subnets and NSGs for Bastion, VMs, private endpoints and image builds.
   * NAT gateway for outbound internet access.
@@ -59,7 +60,7 @@ There are three separate personas associated with this configuration to support 
 
 Persona | Intent | Minimum Entra Role Required | Minimum Azure Role Required
 --- | --- | --- | ---
-**entra administrator** | Grants Microsoft Graph permissions to the deployment identity with `grant-graph-permissions.sh`. Needed only for configurations that create and manage Microsoft Entra ID groups. | `Privileged Role Administrator` | N/A
+**entra administrator** | Grants Microsoft Graph permissions to the deployment identity and the graph reader identity with `grant-graph-permissions.sh`. Needed only for configurations that use Microsoft Graph, such as Azure Sandbox. | `Privileged Role Administrator` | N/A
 **devops administrator** | Deploys this configuration and manages its optional features. | N/A | `Contributor` and `Role Based Access Control Administrator` on the subscription \*
 **devops engineer** | Signs in to `jumplinux2` to run Terraform, optionally as the [deployment identity](#optional-deployment-identity). | N/A | `Reader` on the rg-devops-iac resource group and `Virtual Machine User Login` on `jumplinux2` \*\*
 
@@ -212,7 +213,9 @@ This section provides documentation regarding the overall structure of the root 
 * [Child Modules](#child-modules)
 * [Virtual Network Design](#virtual-network-design)
 * [Dependencies](#dependencies)
+* [Optional: Graph Reader Identity](#optional-graph-reader-identity)
 * [Optional: Deployment Identity](#optional-deployment-identity)
+* [Optional: Granting Microsoft Graph Permissions](#optional-granting-microsoft-graph-permissions)
 * [Optional: GitHub Self-Hosted Runner Configuration](#optional-github-self-hosted-runner-configuration)
 * [Optional: Custom Images](#optional-custom-images)
 
@@ -233,7 +236,7 @@ This configuration is organized into the following structure:
 │   ├── cleanterraformtemp.sh             # Bash: removes Terraform temp/local files
 │   ├── delete-tfstate.sh                 # Bash: deletes Terraform state blob(s) from the storage backend
 │   ├── enable-public-access.sh           # Bash: re-enables key vault and storage account public access
-│   ├── grant-graph-permissions.sh        # Bash: entra administrator grants the deployment identity Graph permissions
+│   ├── grant-graph-permissions.sh        # Bash: entra administrator grants Graph permissions
 │   └── grant-jit-roles.sh                # Bash: devops administrator grants the deployment identity JIT roles
 ├── locals.tf                             # Local variables
 ├── main.tf                               # Other service resource and module blocks
@@ -269,7 +272,7 @@ tags | { costcenter = "mycostcenter", environment = "dev", project = "devops" } 
 vm_jumpbox_linux_size | Standard_D2ls_v6 | The size of the Linux virtual machine (`jumplinux2`). Must be a v6 D-series size (`Standard_D<vCPU>[a][l][d]s_v6`), which supports Trusted Launch, the NVMe disk controller and Accelerated Networking.
 vnet_address_space | 10.0.0.0/16 | The address space in CIDR notation for the virtual network.
 
-There are additional input variables used for optional use cases. See [Optional: Deployment Identity](#optional-deployment-identity), [Optional: GitHub Self-Hosted Runner Configuration](#optional-github-self-hosted-runner-configuration) and [Optional: Custom Images](#optional-custom-images).
+There are additional input variables used for optional use cases. See [Optional: Graph Reader Identity](#optional-graph-reader-identity), [Optional: Deployment Identity](#optional-deployment-identity), [Optional: GitHub Self-Hosted Runner Configuration](#optional-github-self-hosted-runner-configuration) and [Optional: Custom Images](#optional-custom-images).
 
 ### Root Module Resources
 
@@ -320,7 +323,7 @@ terraform_data.private_dns_zone_links_complete | | Waits for every private DNS z
 terraform_data.storage_access_barrier | | Waits for all storage writes before the storage account is made private.
 time_sleep.wait_for_roles | | Waits 2 minutes for the `Key Vault Secrets Officer` role assignment to propagate before the `jumplinux2` module writes its key vault secrets.
 
-The optional features add more resources. See [Optional: Deployment Identity](#optional-deployment-identity), [Optional: GitHub Self-Hosted Runner Configuration](#optional-github-self-hosted-runner-configuration) and [Optional: Custom Images](#optional-custom-images).
+The optional features add more resources. See [Optional: Graph Reader Identity](#optional-graph-reader-identity), [Optional: Deployment Identity](#optional-deployment-identity), [Optional: GitHub Self-Hosted Runner Configuration](#optional-github-self-hosted-runner-configuration) and [Optional: Custom Images](#optional-custom-images).
 
 ### Root Module Outputs
 
@@ -331,7 +334,7 @@ Name | Comments
 resource_ids | A map of resource IDs for key resources in the configuration.
 resource_names | A map of resource names for key resources in the configuration.
 
-There are additional output values for optional use cases. See [Optional: Deployment Identity](#optional-deployment-identity), [Optional: GitHub Self-Hosted Runner Configuration](#optional-github-self-hosted-runner-configuration) and [Optional: Custom Images](#optional-custom-images).
+There are additional output values for optional use cases. See [Optional: Graph Reader Identity](#optional-graph-reader-identity), [Optional: Deployment Identity](#optional-deployment-identity), [Optional: GitHub Self-Hosted Runner Configuration](#optional-github-self-hosted-runner-configuration) and [Optional: Custom Images](#optional-custom-images).
 
 ### Child Modules
 
@@ -383,6 +386,20 @@ Private DNS Zone | Notes
 * **Configuration management:** cloud-init and Azure VM run commands for `jumplinux2`; Azure VM Image Builder for the optional custom images.
 * **Operating system:** `jumplinux2` runs Ubuntu Server 26.04 LTS (Resolute Raccoon).
 
+### Optional: Graph Reader Identity
+
+The optional graph reader identity is a user-assigned managed identity with Microsoft Graph read permissions, granted once by the **entra administrator**. Terraform configurations attach it to Azure resources that look up Microsoft Entra principals, such as database servers that add Microsoft Entra users and groups. Because the identity is already granted, the identity that deploys those resources never needs permission to grant Microsoft Graph permissions. For example, Azure Sandbox uses it as its [graph reader identity](../../../README.md#graph-reader-identity) with `auth_mode = "managed_identity"` or `"oidc"`.
+
+When enabled, this feature adds the following:
+
+* **Variable:** `enable_graph_reader_identity`. Set to `true` to enable.
+* **Resource:** `azurerm_user_assigned_identity.graph_reader[0]` (`id-devops-dev-graph-reader`).
+  * Microsoft Graph permissions: `GroupMember.Read.All`, `User.Read.All` and `Application.Read.All`, so the resources it's attached to can look up Microsoft Entra principals. See [Optional: Granting Microsoft Graph Permissions](#optional-granting-microsoft-graph-permissions).
+  * Attaching it requires permission to assign it, which `Contributor` on its subscription includes. For example, Azure Sandbox attaches it with the deployment identity's `Contributor` role.
+* **Outputs:**
+  * `graph_reader_identity`: the identity's `id` and `principal_id`, or `null` when it isn't enabled. Configurations reference the identity by its `id`. For example, Azure Sandbox sets `graph_reader_identity_id` to it.
+  * `resource_ids` and `resource_names` also include `graph_reader_identity`.
+
 ### Optional: Deployment Identity
 
 The optional deployment identity lets you apply Terraform configurations from `jumplinux2`, in a terminal or a GitHub Actions workflow, with:
@@ -393,8 +410,7 @@ The optional deployment identity lets you apply Terraform configurations from `j
 
 When enabled, this feature adds the following:
 
-* **Variable:** `deployment_identity`, which defaults to `none`. See [Deployment Identity Options](#deployment-identity-options).
-  * `none`: no deployment identity.
+* **Variable:** `deployment_identity`. Set to `managed_identity` or `oidc` to enable. See [Deployment Identity Options](#deployment-identity-options).
   * `managed_identity`: attached to `jumplinux2`.
   * `oidc`: federated with GitHub Actions. Requires `enable_github_runner = true`.
 * **Resource:** `azurerm_user_assigned_identity.deployment[0]` (`id-devops-dev-deployment`).
@@ -424,7 +440,7 @@ The deployment identity needs the permissions of the Terraform configurations it
 
 * **Azure roles:** standing or just in time. For example, Azure Sandbox uses `Contributor` and `Role Based Access Control Administrator`, granted just in time. See [Deployment Roles](#deployment-roles).
   * A condition can limit role assignments to specific roles. For example, Azure Sandbox limits them to the roles in [`scripts/deployment-identity-roles.yaml`](../../../scripts/deployment-identity-roles.yaml).
-* **Microsoft Graph:** needed only by configurations that use the `azuread` provider to create Microsoft Entra ID groups and manage their membership. For example, Azure Sandbox uses standing Microsoft Graph permissions. See [Microsoft Graph Permissions](#microsoft-graph-permissions).
+* **Microsoft Graph:** needed only by configurations that use the `azuread` provider to create Microsoft Entra ID groups and manage their membership. For example, Azure Sandbox uses standing Microsoft Graph permissions. See [Security Group Permissions](#security-group-permissions).
 
 #### Deployment Roles
 
@@ -442,13 +458,16 @@ Things to know:
 * The script activates the **devops administrator**'s eligible `Role Based Access Control Administrator` through PIM if needed. If that fails, activate it in the portal and run the script again.
 * Assignments can take about 5 minutes to take effect. Wait before applying.
 
-#### Microsoft Graph Permissions
+#### Security Group Permissions
 
-Needed only if the configuration uses Microsoft Graph, for example to create security groups. For Azure Sandbox, the **entra administrator** grants `Group.Create`, `GroupMember.Read.All`, `User.Read.All` and `Application.Read.All` once the identity exists:
+Needed only by configurations that use the `azuread` provider to create security groups and manage their membership. For example, Azure Sandbox uses these standing Microsoft Graph permissions to create the SQL admins group and manage its membership:
 
-```bash
-./scripts/grant-graph-permissions.sh
-```
+* `Group.Create`
+* `GroupMember.Read.All`
+* `User.Read.All`
+* `Application.Read.All`
+
+See [Optional: Granting Microsoft Graph Permissions](#optional-granting-microsoft-graph-permissions).
 
 #### Security Considerations
 
@@ -459,6 +478,22 @@ Any GitHub Actions workflow in an allowed GitHub environment can federate | `oid
 Another deployment in the same grant window can use the roles | Both | Run one deployment at a time. For example, the Azure Sandbox deployment workflow uses a GitHub Actions [concurrency group](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
 Microsoft Graph permissions are standing | Both | Grant only the least-privileged permissions the configuration needs, such as creating groups and managing their membership, rather than broader user or group write permissions. For example, Azure Sandbox uses `Group.Create` instead of `Group.ReadWrite.All`.
 The job's federated token request credentials are visible to root on `jumplinux2` while the job runs | `oidc` | Limit who holds **Virtual Machine Administrator Login** on `jumplinux2`, which grants root.
+
+### Optional: Granting Microsoft Graph Permissions
+
+The **entra administrator** grants the Microsoft Graph permissions of the [graph reader identity](#optional-graph-reader-identity) and the deployment identity's [security group permissions](#security-group-permissions) with `grant-graph-permissions.sh`. Run it once after the apply that creates the identities:
+
+```bash
+# Grant both identities, reading their ids from the terraform outputs (requires jq)
+./scripts/grant-graph-permissions.sh
+
+# Grant only the identities you pass, by client id or object id
+./scripts/grant-graph-permissions.sh -d <deployment-identity-id> -r <graph-reader-id>
+./scripts/grant-graph-permissions.sh -d <deployment-identity-id>
+./scripts/grant-graph-permissions.sh -r <graph-reader-id>
+```
+
+The script is idempotent and skips permissions that are already granted. Neither identity gets `AppRoleAssignment.ReadWrite.All`, so the identity that deploys can't grant Microsoft Graph permissions to itself or others.
 
 ### Optional: GitHub Self-Hosted Runner Configuration
 
