@@ -15,6 +15,9 @@ locals {
 
   tags = merge(var.tags, var.additional_tags)
 
+  # The SQL admin group and identity are the Entra administrator for both mssql and mysql.
+  enable_sql_admins = var.enable_module_mssql || var.enable_module_mysql
+
   # Custom images (var.vm_image_gallery_id set): image definitions required by the enabled modules.
   vm_image_gallery = var.vm_image_gallery_id == null ? null : {
     name                = split("/", var.vm_image_gallery_id)[8]

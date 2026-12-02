@@ -1,3 +1,7 @@
+#region data
+data "azurerm_client_config" "current" {}
+#endregion
+
 #region resources
 resource "azurerm_mysql_flexible_server" "this" {
   name                   = module.naming_unique.names["db_for_my_sql_server"].name
@@ -7,6 +11,38 @@ resource "azurerm_mysql_flexible_server" "this" {
   administrator_password = var.admin_password
   sku_name               = var.mysql_sku_name
   public_network_access  = "Disabled"
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.this.id]
+  }
+}
+
+# Entra authentication on MySQL Flexible Server requires a user-assigned server identity.
+resource "azurerm_user_assigned_identity" "this" {
+  name                = "${module.naming.names["user_assigned_identity"].name}-mysql"
+  resource_group_name = var.resource_group_name
+  location            = var.location
+  tags                = var.tags
+}
+
+resource "azurerm_mysql_flexible_server_active_directory_administrator" "this" {
+  server_id   = azurerm_mysql_flexible_server.this.id
+  identity_id = azurerm_user_assigned_identity.this.id
+  login       = var.sql_admin_login_name
+  object_id   = var.sql_admin_object_id
+  tenant_id   = data.azurerm_client_config.current.tenant_id
+}
+
+# Entra-only authentication, matching the mssql module. Set after the Entra administrator
+# exists so the server is never left without a usable administrator.
+resource "azurerm_mysql_flexible_server_configuration" "aad_auth_only" {
+  name                = "aad_auth_only"
+  resource_group_name = var.resource_group_name
+  server_name         = azurerm_mysql_flexible_server.this.name
+  value               = "ON"
+
+  depends_on = [azurerm_mysql_flexible_server_active_directory_administrator.this]
 }
 
 resource "azurerm_mysql_flexible_database" "this" {

@@ -138,21 +138,40 @@ catch {
     $failed++
 }
 
-# Test 5: SQL auth admin is configured
+# Test 5: Entra authentication is configured (user-assigned identity, Entra admin, Entra-only mode)
 try {
-    $server = Get-AzMySqlFlexibleServer -ResourceGroupName $ResourceGroupName -Name $MysqlServerName -ErrorAction Stop
+    $server = Get-AzResource -ResourceGroupName $ResourceGroupName -ResourceType 'Microsoft.DBforMySQL/flexibleServers' -Name $MysqlServerName -ErrorAction Stop
 
-    if ($server.AdministratorLogin) {
-        Write-TestResult $moduleName 'PASS' ("SQL auth admin login is configured (AdministratorLogin: '$($server.AdministratorLogin)')") -SanitizedMessage 'SQL auth admin login is configured (AdministratorLogin: ''<value>'')'
+    $entraIssues = @()
+
+    $serverResponse = Invoke-AzRestMethod -Method GET -Path "$($server.ResourceId)?api-version=2023-12-30" -ErrorAction Stop
+    $identity = ($serverResponse.Content | ConvertFrom-Json).identity
+    if ($identity.type -ne 'UserAssigned' -or -not $identity.userAssignedIdentities) {
+        $entraIssues += "identity type is '$($identity.type)' (expected 'UserAssigned')"
+    }
+
+    $adminResponse = Invoke-AzRestMethod -Method GET -Path "$($server.ResourceId)/administrators?api-version=2023-12-30" -ErrorAction Stop
+    $admin = @(($adminResponse.Content | ConvertFrom-Json).value | Where-Object { $_.properties.administratorType -eq 'ActiveDirectory' }) | Select-Object -First 1
+    if (-not $admin) {
+        $entraIssues += 'no Entra administrator configured'
+    }
+
+    $aadAuthOnly = (Get-AzMySqlFlexibleServerConfiguration -ResourceGroupName $ResourceGroupName -ServerName $MysqlServerName -Name 'aad_auth_only' -ErrorAction Stop).Value
+    if ($aadAuthOnly -ne 'ON') {
+        $entraIssues += "aad_auth_only='$aadAuthOnly' (expected 'ON')"
+    }
+
+    if ($entraIssues.Count -eq 0) {
+        Write-TestResult $moduleName 'PASS' ("Entra-only authentication is configured with Entra administrator '$($admin.properties.login)'") -SanitizedMessage 'Entra-only authentication is configured with Entra administrator ''<value>'''
         $passed++
     }
     else {
-        Write-TestResult $moduleName 'FAIL' 'No administrator login configured on MySQL Flexible Server' -SanitizedMessage 'No administrator login configured on MySQL Flexible Server'
+        Write-TestResult $moduleName 'FAIL' ("Entra authentication issues: " + ($entraIssues -join '; ')) -SanitizedMessage 'Entra authentication issues: <value>'
         $failed++
     }
 }
 catch {
-    Write-TestResult $moduleName 'FAIL' "Failed to query administrator login for MySQL Flexible Server '$MysqlServerName'" -SanitizedMessage 'Failed to query administrator login for MySQL Flexible Server ''<value>'''
+    Write-TestResult $moduleName 'FAIL' "Failed to verify Entra authentication for MySQL Flexible Server '$MysqlServerName'" -SanitizedMessage 'Failed to verify Entra authentication for MySQL Flexible Server ''<value>'''
     Write-TestResult $moduleName 'FAIL' "Exception: $_" -SanitizedMessage 'Exception: <value>'
     $failed++
 }

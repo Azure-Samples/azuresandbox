@@ -81,6 +81,26 @@ variable "resource_group_name" {
   }
 }
 
+variable "sql_admin_login_name" {
+  type        = string
+  description = "The name of the Entra ID group to be set as the MySQL server Entra administrator. Group members sign in with this name as the MySQL user name."
+
+  validation {
+    condition     = length(var.sql_admin_login_name) > 0 && length(var.sql_admin_login_name) <= 32
+    error_message = "Must be between 1 and 32 characters long (the MySQL user name limit). Shorten the 'project' or 'environment' tag values."
+  }
+}
+
+variable "sql_admin_object_id" {
+  type        = string
+  description = "The object ID of the Entra ID group to be set as the MySQL server Entra administrator."
+
+  validation {
+    condition     = can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.sql_admin_object_id))
+    error_message = "Must be a valid GUID."
+  }
+}
+
 variable "subnet_id" {
   type        = string
   description = "The ID of the existing subnet where the nic will be provisioned."

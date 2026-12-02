@@ -239,7 +239,7 @@ variable "resource_group_name" {
 
 variable "sql_admin_uami_id" {
   type        = string
-  description = "Resource ID of the SQL admin user-assigned managed identity to attach to jumpwin1 alongside its system-assigned identity. Set by the root module when the mssql module is enabled; null otherwise."
+  description = "Resource ID of the SQL admin user-assigned managed identity to attach to jumpwin1 alongside its system-assigned identity. Set by the root module when the mssql or mysql module is enabled; null otherwise."
   default     = null
 }
 

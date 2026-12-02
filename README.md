@@ -105,7 +105,7 @@ Azure Sandbox demonstrates layered security controls across identity, authorizat
 
 * **Identity and Access Management (IAM)**:
   * **Authentication**:
-    * Integration with Microsoft Entra ID for control-plane, data-plane and service-specific authentication (e.g. Azure SQL Database).
+    * Integration with Microsoft Entra ID for control-plane, data-plane and service-specific authentication (e.g. Entra-only authentication for Azure SQL Database and Azure Database for MySQL).
     * Integration with Active Directory Domain Services (AD DS) for domain-joining Windows and Linux servers and use of Windows integrated authentication (e.g. SQL Server).
   * **Authorization**:
     * Integration with Azure RBAC role assignments according to the principle of least privilege.
@@ -485,28 +485,29 @@ The root module is organized as follows.
 │   ├── configurations/
 │   └── modules/
 ├── images/
-│   └── azuresandbox.drawio.svg # Architecture diagram
+│   └── azuresandbox.drawio.svg  # Architecture diagram
 ├── modules/
-│   ├── mssql/                  # Azure SQL Database module
-│   ├── mysql/                  # Azure Database for MySQL module
-│   ├── vm-jumpbox-linux/       # Linux jumpbox virtual machine module
-│   ├── vm-mssql-win/           # SQL Server virtual machine module
-│   ├── vnet-app/               # Application virtual network module
-│   ├── vnet-shared/            # Shared services virtual network module
-│   └── vwan/                   # Point-to-site VPN module
-├── scripts/                    # Partial list: user-facing scripts only
-│   ├── bootstrap.ps1           # PowerShell helper script for generating terraform.tfvars
-│   ├── bootstrap.sh            # Bash helper script for generating terraform.tfvars
-│   ├── cleanterraformtemp.sh   # Destructive: Deletes .gitignored files including local .tfstate
-│   ├── Create-AzSqlDbUser.ps1  # Creates Azure SQL Database user (run by Terraform)
-│   ├── enable-public-access.sh # Warning: Enables public access so a sandbox can be changed
-│   └── manage-vms.sh           # Starts or stops (deallocates) sandbox VMs
-├── locals.tf                   # Local variables
-├── main.tf                     # Resource configurations
-├── outputs.tf                  # Output variables
-├── providers.tf                # Provider configuration blocks
-├── terraform.tf                # Terraform configuration block
-└── variables.tf                # Variable definitions
+│   ├── mssql/                   # Azure SQL Database module
+│   ├── mysql/                   # Azure Database for MySQL module
+│   ├── vm-jumpbox-linux/        # Linux jumpbox virtual machine module
+│   ├── vm-mssql-win/            # SQL Server virtual machine module
+│   ├── vnet-app/                # Application virtual network module
+│   ├── vnet-shared/             # Shared services virtual network module
+│   └── vwan/                    # Point-to-site VPN module
+├── scripts/                     # Partial list: user-facing scripts only
+│   ├── bootstrap.ps1            # PowerShell helper script for generating terraform.tfvars
+│   ├── bootstrap.sh             # Bash helper script for generating terraform.tfvars
+│   ├── cleanterraformtemp.sh    # Destructive: Deletes .gitignored files including local .tfstate
+│   ├── Create-AzMySqlDbUser.ps1 # Creates Azure Database for MySQL Entra user (run by Terraform)
+│   ├── Create-AzSqlDbUser.ps1   # Creates Azure SQL Database user (run by Terraform)
+│   ├── enable-public-access.sh  # Warning: Enables public access so a sandbox can be changed
+│   └── manage-vms.sh            # Starts or stops (deallocates) sandbox VMs
+├── locals.tf                    # Local variables
+├── main.tf                      # Resource configurations
+├── outputs.tf                   # Output variables
+├── providers.tf                 # Provider configuration blocks
+├── terraform.tf                 # Terraform configuration block
+└── variables.tf                 # Variable definitions
 ```
 
 ### Root Module Input Variables
@@ -557,10 +558,11 @@ azapi_update_resource.app_insights_disable_public_access[0] | appisanddevxxx | D
 azapi_update_resource.key_vault_disable_public_access | kv&#8209;sand&#8209;dev | Disables public network access on Key Vault.
 azapi_update_resource.log_analytics_disable_public_ingestion | log&#8209;sand&#8209;dev&#8209;xxxx | Disables public ingestion and query on the Log Analytics workspace.
 azapi_update_resource.storage_disable_public_access[0] | stsanddevxxxxxxxx | Disables public network access on the storage account.
-azuread_group.sql_admins[0] | grp&#8209;sql&#8209;admins&#8209;sand&#8209;dev&#8209;xxxxxxxx | Entra ID group for Azure SQL Database admin authorization. Members are the operator and the SQL admin user-assigned identity.
+azuread_group.sql_admins[0] | grp&#8209;sql&#8209;admins&#8209;sand&#8209;dev&#8209;xxxxxxxx | Entra ID group used as the Entra administrator for Azure SQL Database and Azure Database for MySQL. Created when the *mssql* or *mysql* module is enabled. Members are the operator and the SQL admin user-assigned identity.
 azurerm_resource_group.this | rg&#8209;sand&#8209;dev&#8209;xxxxxxxx | Resource group for the sandbox environment.
-azurerm_user_assigned_identity.sql_admin[0] | id&#8209;sand&#8209;dev&#8209;sqladmin | SQL admin user-assigned identity, attached to jumpwin1 and used by the CreateMssqlDbUser run command.
+azurerm_user_assigned_identity.sql_admin[0] | id&#8209;sand&#8209;dev&#8209;sqladmin | SQL admin user-assigned identity, attached to jumpwin1 and used by the CreateMssqlDbUser and CreateMysqlDbUser run commands. Created when the *mssql* or *mysql* module is enabled.
 azurerm_virtual_machine_run_command.create_mssql_db_user[0] | vmx&#8209;sand&#8209;dev&#8209;jumpwin1&#8209;CreateMssqlDbUser | Signs in to Azure SQL Database as the SQL admin user-assigned identity and adds jumpwin1's system-assigned identity as `db_datareader` on the sandbox database.
+azurerm_virtual_machine_run_command.create_mysql_db_user[0] | vmx&#8209;sand&#8209;dev&#8209;jumpwin1&#8209;CreateMysqlDbUser | Signs in to Azure Database for MySQL as the SQL admin user-assigned identity and adds jumpwin1's system-assigned identity as an Entra user with `SELECT` on the sandbox database.
 terraform_data.ampls_access_barrier | | Waits for all enabled modules' Azure Monitor operations before AMPLS, Log Analytics and Application Insights are made private.
 terraform_data.key_vault_access_barrier | | Waits for all enabled modules' Key Vault writes before Key Vault is made private.
 terraform_data.storage_access_barrier[0] | | Waits for all enabled modules' storage writes before the storage account is made private.
