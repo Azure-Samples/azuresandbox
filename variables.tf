@@ -153,6 +153,28 @@ variable "entra_tenant_id" {
   }
 }
 
+variable "graph_reader_identity_id" {
+  type        = string
+  description = "Optional resource ID of a pre-created user-assigned managed identity that has the Microsoft Graph application permissions User.Read.All, GroupMember.Read.All and Application.Read.All. Modules attach it to Azure resources that look up Microsoft Entra users, groups and service principals. Required when auth_mode isn't azure_cli and a module that uses it is enabled. When null with auth_mode = azure_cli, Terraform creates the identity and grants the permissions, which requires the operator to have Privileged Role Administrator active. The identity must be in the same subscription as the sandbox."
+  default     = null
+
+  validation {
+    condition     = var.graph_reader_identity_id == null || can(regex("(?i)^/subscriptions/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/resourceGroups/[^/]+/providers/Microsoft\\.ManagedIdentity/userAssignedIdentities/[^/]+$", var.graph_reader_identity_id))
+    error_message = "Must be null or a user-assigned managed identity resource ID: '/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.ManagedIdentity/userAssignedIdentities/<identity-name>'."
+  }
+
+  validation {
+    condition     = var.graph_reader_identity_id == null || try(lower(split("/", var.graph_reader_identity_id)[2]) == lower(var.subscription_id), false)
+    error_message = "The graph reader identity must be in the same subscription as the sandbox ('subscription_id')."
+  }
+
+  # Keep the module list in sync with local.enable_graph_reader_identity.
+  validation {
+    condition     = var.auth_mode == "azure_cli" || !(var.enable_module_mssql || var.enable_module_mysql) || var.graph_reader_identity_id != null
+    error_message = "graph_reader_identity_id must be set when auth_mode isn't azure_cli and a module that uses the graph reader identity is enabled. See 'Graph Reader Identity' in the root README for the modules that use it and how the entra administrator creates and grants it."
+  }
+}
+
 variable "location" {
   type        = string
   description = "The name of the Azure Region where resources will be provisioned."

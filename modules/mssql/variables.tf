@@ -1,3 +1,13 @@
+variable "graph_reader_identity_id" {
+  type        = string
+  description = "The resource ID of the shared user-assigned managed identity with Microsoft Graph read access (User.Read.All, GroupMember.Read.All, Application.Read.All). Attached to the server so it can look up Microsoft Entra users, groups and service principals."
+
+  validation {
+    condition     = can(regex("(?i)^/subscriptions/[0-9a-f-]+/resourceGroups/[^/]+/providers/Microsoft\\.ManagedIdentity/userAssignedIdentities/[^/]+$", var.graph_reader_identity_id))
+    error_message = "Must be a user-assigned managed identity resource ID."
+  }
+}
+
 variable "location" {
   type        = string
   description = "The name of the Azure Region where resources will be provisioned."

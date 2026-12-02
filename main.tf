@@ -39,6 +39,32 @@ data "azurerm_shared_image_versions" "vm_images" {
 }
 #endregion
 
+#region graph-reader-identity
+# Shared identity for modules whose resources need Microsoft Graph read access, created here only with
+# auth_mode = azure_cli. Granting Microsoft Graph application permissions requires the operator to have Privileged Role
+# Administrator active. Other auth modes supply a pre-granted identity in var.graph_reader_identity_id, so the deployment
+# identity doesn't need AppRoleAssignment.ReadWrite.All.
+data "azuread_service_principal" "msgraph" {
+  count     = local.create_graph_reader_identity ? 1 : 0
+  client_id = "00000003-0000-0000-c000-000000000000"
+}
+
+resource "azurerm_user_assigned_identity" "graph_reader" {
+  count               = local.create_graph_reader_identity ? 1 : 0
+  name                = "${module.naming.names["user_assigned_identity"].name}-graph-reader"
+  resource_group_name = azurerm_resource_group.this.name
+  location            = azurerm_resource_group.this.location
+  tags                = local.tags
+}
+
+resource "azuread_app_role_assignment" "graph_reader" {
+  for_each            = local.create_graph_reader_identity ? local.graph_reader_permissions : toset([])
+  app_role_id         = data.azuread_service_principal.msgraph[0].app_role_ids[each.key]
+  principal_object_id = azurerm_user_assigned_identity.graph_reader[0].principal_id
+  resource_object_id  = data.azuread_service_principal.msgraph[0].object_id
+}
+#endregion
+
 #region resources
 resource "azuread_group" "sql_admins" {
   count            = local.enable_sql_admins ? 1 : 0
@@ -418,6 +444,7 @@ module "mssql" {
 
   count = var.enable_module_mssql ? 1 : 0
 
+  graph_reader_identity_id   = local.graph_reader_identity_id
   location                   = azurerm_resource_group.this.location
   log_analytics_workspace_id = module.vnet_shared.resource_ids["log_analytics_workspace"]
   private_dns_zone_id        = module.vnet_shared.private_dns_zones["privatelink.database.windows.net"].id
@@ -438,6 +465,7 @@ module "mysql" {
 
   admin_password             = module.vnet_shared.admin_password
   admin_username             = module.vnet_shared.admin_username
+  graph_reader_identity_id   = local.graph_reader_identity_id
   location                   = azurerm_resource_group.this.location
   log_analytics_workspace_id = module.vnet_shared.resource_ids["log_analytics_workspace"]
   private_dns_zone_id        = module.vnet_shared.private_dns_zones["privatelink.mysql.database.azure.com"].id

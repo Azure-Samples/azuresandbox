@@ -274,6 +274,22 @@ resource "azurerm_user_assigned_identity" "deployment" {
 }
 #endregion
 
+#region graph-reader-identity
+
+# Graph reader identity for Azure Sandbox. Sandbox modules attach it (var.graph_reader_identity_id) to Azure resources
+# that look up Microsoft Entra principals. The entra administrator grants it Microsoft Graph read permissions with
+# scripts/grant-graph-permissions.sh, so the deployment identity never needs AppRoleAssignment.ReadWrite.All.
+# The deployment identity's Contributor role on the subscription lets it attach the identity.
+resource "azurerm_user_assigned_identity" "graph_reader" {
+  count = var.enable_graph_reader_identity ? 1 : 0
+
+  name                = "${module.naming.names["user_assigned_identity"].name}-graph-reader"
+  location            = azurerm_resource_group.this.location
+  resource_group_name = azurerm_resource_group.this.name
+  tags                = var.tags
+}
+#endregion
+
 #region modules
 module "naming" {
   source                 = "Azure/avm-utl-naming/azure"

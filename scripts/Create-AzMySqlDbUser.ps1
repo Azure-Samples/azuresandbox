@@ -147,7 +147,7 @@ while ($true) {
 Write-Output "'$MysqlServerFqdn' resolves to private address $privateAddress."
 
 # IDENTIFIED BY maps the user to the identity's client ID. The server still resolves it in Microsoft
-# Graph, so its identity needs Directory Readers (otherwise error 9127). The user is dropped first so
+# Graph through the graph reader identity (error 9127 without its permissions). The user is dropped first so
 # a recreated VM identity gets a fresh mapping.
 $query = "DROP USER IF EXISTS '$VmName'; CREATE AADUSER '$VmName' IDENTIFIED BY '$VmClientId'; GRANT SELECT ON ``$MysqlDatabaseName``.* TO '$VmName';"
 

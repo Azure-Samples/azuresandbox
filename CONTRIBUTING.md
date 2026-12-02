@@ -202,6 +202,7 @@ rg-devops-iac `terraform.tfvars` (see [Optional: GitHub Self-Hosted Runner Confi
 | --- | --- | --- |
 | `enable_github_runner` | `true` | `true` |
 | `deployment_identity` | `"managed_identity"` | `"oidc"` |
+| `enable_graph_reader_identity` | `true` | `true` |
 | `deployment_identity_github_environments` | Not used | Default |
 | `github_runner_power_state_environment` | Not used | Default |
 | `github_repository_id`, `github_repository_owner_id` | Not used | Set for a private repository |
@@ -240,6 +241,7 @@ terraform {
 | --- | --- |
 | `auth_mode` | `"managed_identity"` or `"oidc"`, matching `SANDBOX_AUTH_MODE` |
 | `client_id` | `client_id` from the rg-devops-iac `deployment_identity` output |
+| `graph_reader_identity_id` | `id` from the rg-devops-iac `graph_reader_identity` output. Required when a module that uses the [graph reader identity](README.md#graph-reader-identity) is enabled. |
 | `entra_tenant_id`, `subscription_id` | The same values as in `SANDBOX_BACKEND_HCL` |
 | `operator_object_id` | The sandbox's [operator](README.md#personas-and-role-assignments), who is granted data-plane roles on the sandbox's key vault and storage account |
 | `enable_module_*` (base) | Release runs: all six `true`. Manual runs: any, with `enable_module_vnet_app = true`. |

@@ -207,18 +207,20 @@ There are four separate personas associated with sandboxes to support role separ
 
 Persona | Intent | Minimum Entra Role Required | Minimum Azure Role Required
 --- | --- | --- | ---
-**entra administrator** | Assigns roles to other personas. | `Privileged Role Administrator` | `User Access Administrator` \*
+**entra administrator** | Assigns roles to other personas. Grants Microsoft Graph permissions to the deployment identity and the [graph reader identity](#graph-reader-identity). | `Privileged Role Administrator` | `User Access Administrator` \*
 **azure administrator** | Enables the deployment and use of sandboxes. | N/A | `Role Based Access Control Administrator` \*\*
-**deployment identity** | Enables Terraform to deploy sandboxes. | `Groups Administrator` \*\*\* | `Contributor`, `Role Based Access Control Administrator` \*\*
-**sandbox user** | Enables users to use and modify deployed sandboxes. The user the sandbox is deployed for is its **operator** \*\*\*\*. | N/A | `Contributor`
+**deployment identity** | Enables Terraform to deploy sandboxes. | `Groups Administrator` \*\*\*, `Privileged Role Administrator` \*\*\*\* | `Contributor`, `Role Based Access Control Administrator` \*\*
+**sandbox user** | Enables users to use and modify deployed sandboxes. The user the sandbox is deployed for is its **operator** \*\*\*\*\*. | N/A | `Contributor`
 
 \* An Entra `Global Administrator` can get Azure `User Access Administrator` by enabling `Access management for Azure resources`. See [Elevate access to manage all Azure subscriptions and management groups](https://learn.microsoft.com/azure/role-based-access-control/elevate-access-global-admin) for more information.
 
 \*\* Azure `Role Based Access Control Administrator` can be further constrained using Azure ABAC. See [A more secure method: Delegate role assignment management with conditions](https://learn.microsoft.com/azure/role-based-access-control/delegate-role-assignments-overview#a-more-secure-method-delegate-role-assignment-management-with-conditions) for more information.
 
-\*\*\* Entra `Groups Administrator` may not be needed if `Users can create security groups in Azure portals, API or PowerShell` is enabled. See [Default user permissions](https://learn.microsoft.com/entra/fundamentals/users-default-permissions) for more information.
+\*\*\* Entra roles apply only with [`auth_mode = "azure_cli"`](#azure-cli). Other auth modes use Microsoft Graph application permissions instead of Entra roles. See [Deployment Identity](#deployment-identity). With `azure_cli`, `Groups Administrator` may not be needed if `Users can create security groups in Azure portals, API or PowerShell` is enabled. See [Default user permissions](https://learn.microsoft.com/entra/fundamentals/users-default-permissions) for more information.
 
-\*\*\*\* The operator gets data-plane access to the sandbox's Key Vault and storage account.
+\*\*\*\* Entra `Privileged Role Administrator` is needed only for modules that use the [graph reader identity](#graph-reader-identity), so Terraform can grant it Microsoft Graph permissions.
+
+\*\*\*\*\* The operator gets data-plane access to the sandbox's Key Vault and storage account.
 
 Either standing role assignments or PIM activated role assignments can be used depending on your requirements. See the following for more information:
 
@@ -326,6 +328,8 @@ az rest --method get \
 ```
 
 If the first command doesn't return `true` and `Groups Administrator` isn't listed, see [Personas and Role Assignments](#personas-and-role-assignments).
+
+If you deploy a module that uses the [graph reader identity](#graph-reader-identity), Terraform also creates the identity and grants it Microsoft Graph permissions, so the Entra `Privileged Role Administrator` role must be in the second command's list for the whole apply. If it's PIM eligible, activate it and run `az login` again. If you can't get the role, ask the **entra administrator** for a pre-granted identity instead and set `graph_reader_identity_id`.
 
 ### Step 4: Initialize Terraform
 
@@ -530,6 +534,7 @@ enable_module_vnet_app | `false` | Enables the `vnet-app` module.
 enable_module_vnet_onprem | `false` | Enables the `vnet-onprem` extra module.
 enable_module_vwan | `false` | Enables the `vwan` module.
 entra_tenant_id | | Microsoft Entra tenant ID.
+graph_reader_identity_id | `null` | Resource ID of a pre-granted [graph reader identity](#graph-reader-identity) in the sandbox subscription. Required when `auth_mode` isn't `azure_cli` and a module that uses it is enabled.
 location | | Azure region for sandbox resources, e.g. `southcentralus`.
 operator_object_id | | Microsoft Entra object ID of the operator, granted data-plane access to sandbox resources. Must be the signed-in user when `auth_mode` is `azure_cli`. Set by the bootstrap scripts.
 patch_schedule_duration | `03:55` | Patching window length (`HH:mm`, `01:30` to `03:55`). See [Patching](#patching).
@@ -558,8 +563,10 @@ azapi_update_resource.app_insights_disable_public_access[0] | appisanddevxxx | D
 azapi_update_resource.key_vault_disable_public_access | kv&#8209;sand&#8209;dev | Disables public network access on Key Vault.
 azapi_update_resource.log_analytics_disable_public_ingestion | log&#8209;sand&#8209;dev&#8209;xxxx | Disables public ingestion and query on the Log Analytics workspace.
 azapi_update_resource.storage_disable_public_access[0] | stsanddevxxxxxxxx | Disables public network access on the storage account.
+azuread_app_role_assignment.graph_reader["\<permission\>"] | | Grants the graph reader identity the Microsoft Graph application permissions `Application.Read.All`, `GroupMember.Read.All` and `User.Read.All`. Created only when Terraform creates the graph reader identity.
 azuread_group.sql_admins[0] | grp&#8209;sql&#8209;admins&#8209;sand&#8209;dev&#8209;xxxxxxxx | Entra ID group used as the Entra administrator for Azure SQL Database and Azure Database for MySQL. Created when the *mssql* or *mysql* module is enabled. Members are the operator and the SQL admin user-assigned identity.
 azurerm_resource_group.this | rg&#8209;sand&#8209;dev&#8209;xxxxxxxx | Resource group for the sandbox environment.
+azurerm_user_assigned_identity.graph_reader[0] | id&#8209;sand&#8209;dev&#8209;graph&#8209;reader | [Graph reader identity](#graph-reader-identity), attached to the resources of the modules that use it. Created only with `auth_mode = "azure_cli"` when a module that uses it is enabled and `graph_reader_identity_id` isn't set.
 azurerm_user_assigned_identity.sql_admin[0] | id&#8209;sand&#8209;dev&#8209;sqladmin | SQL admin user-assigned identity, attached to jumpwin1 and used by the CreateMssqlDbUser and CreateMysqlDbUser run commands. Created when the *mssql* or *mysql* module is enabled.
 azurerm_virtual_machine_run_command.create_mssql_db_user[0] | vmx&#8209;sand&#8209;dev&#8209;jumpwin1&#8209;CreateMssqlDbUser | Signs in to Azure SQL Database as the SQL admin user-assigned identity and adds jumpwin1's system-assigned identity as `db_datareader` on the sandbox database.
 azurerm_virtual_machine_run_command.create_mysql_db_user[0] | vmx&#8209;sand&#8209;dev&#8209;jumpwin1&#8209;CreateMysqlDbUser | Signs in to Azure Database for MySQL as the SQL admin user-assigned identity and adds jumpwin1's system-assigned identity as an Entra user with `SELECT` on the sandbox database.
@@ -611,7 +618,7 @@ Terraform authenticates the `azurerm`, `azapi` and `azuread` providers as the **
 
 * **One principal.** You are both the **deployment identity** and the **operator** (see [Personas and Role Assignments](#personas-and-role-assignments)), so `operator_object_id` must be your object ID. `terraform plan` fails if it isn't. The configuration skips the deployment identity role assignments that would duplicate the operator's.
 * **Roles.** You need the deployment identity roles. Without a condition, `Role Based Access Control Administrator` plus `Contributor` is effectively `Owner`, so use PIM in shared subscriptions. Activate eligible roles for longer than the apply, which can take up to 3 hours depending on [patching](#patching) and the freshness of platform images or [Custom Images](#custom-images).
-* **Microsoft Graph.** Terraform uses your delegated Microsoft Entra rights. Some modules need to create security groups, so either users must be allowed to create security groups in your tenant (the default) or you need `Groups Administrator`. See [Step 3: Check Role Assignments](#step-3-check-role-assignments) to check.
+* **Microsoft Graph.** Terraform uses your delegated Microsoft Entra rights. Some modules need to create security groups, so either users must be allowed to create security groups in your tenant (the default) or you need `Groups Administrator`. Some modules also need the [graph reader identity](#graph-reader-identity): Terraform creates it and grants its Microsoft Graph permissions, which needs the Entra `Privileged Role Administrator` role active for the whole apply, unless you set `graph_reader_identity_id` to a pre-granted identity. See [Step 3: Check Role Assignments](#step-3-check-role-assignments) to check.
 * **Windows.** Azure CLI is required. Terraform doesn't use an Az PowerShell `Connect-AzAccount` session.
 
 #### Service Principal
@@ -699,6 +706,38 @@ With `client_secret`, the **azure administrator** (see [Personas and Role Assign
 
   See [Grant or revoke API permissions programmatically](https://learn.microsoft.com/graph/permissions-grant-via-msgraph) for more information.
 
+* If you deploy a module that uses the [graph reader identity](#graph-reader-identity), create the identity once and share its resource ID with each **operator**. The **azure administrator** creates it in a resource group outside any sandbox, which requires `Managed Identity Contributor` on that resource group. Then the **entra administrator** grants its Microsoft Graph permissions:
+
+  ```bash
+  # Azure RBAC: Requires "Managed Identity Contributor" on the resource group (to create the identity).
+  # Entra: Requires "Privileged Role Administrator" (to grant the permissions).
+
+  RESOURCE_GROUP="<existing-resource-group-in-the-sandbox-subscription>"
+  LOCATION="<azure-region>"
+  GRAPH_APP_ID="00000003-0000-0000-c000-000000000000" # Microsoft Graph (the same in every tenant)
+
+  az identity create --name "id-azuresandbox-graph-reader" --resource-group "$RESOURCE_GROUP" --location "$LOCATION"
+  IDENTITY_ID=$(az identity show --name "id-azuresandbox-graph-reader" --resource-group "$RESOURCE_GROUP" --query id -o tsv)
+  IDENTITY_OBJECT_ID=$(az identity show --name "id-azuresandbox-graph-reader" --resource-group "$RESOURCE_GROUP" --query principalId -o tsv)
+  GRAPH_OBJECT_ID=$(az ad sp show --id "$GRAPH_APP_ID" --query id -o tsv)
+
+  # Microsoft Graph application permission (app role) IDs
+  GROUP_MEMBER_READ_ALL_ID="98830695-27a2-44f7-8c18-0c3ebc9698f6" # GroupMember.Read.All
+  USER_READ_ALL_ID="df021288-bdef-4463-88db-98f22de89214"         # User.Read.All
+  APPLICATION_READ_ALL_ID="9a5d68dd-52b0-4cc2-bd40-abcf44ac3a30"  # Application.Read.All
+
+  for APP_ROLE_ID in "$GROUP_MEMBER_READ_ALL_ID" "$USER_READ_ALL_ID" "$APPLICATION_READ_ALL_ID"; do
+    az rest --method POST \
+      --uri "https://graph.microsoft.com/v1.0/servicePrincipals/$IDENTITY_OBJECT_ID/appRoleAssignments" \
+      --headers "Content-Type=application/json" \
+      --body "{\"principalId\": \"$IDENTITY_OBJECT_ID\", \"resourceId\": \"$GRAPH_OBJECT_ID\", \"appRoleId\": \"$APP_ROLE_ID\"}"
+  done
+
+  echo "graph_reader_identity_id = \"$IDENTITY_ID\""
+  ```
+
+  The service principal's `Contributor` role on the subscription lets it attach the identity to the database servers.
+
 * Each **operator** sets the secret in an environment variable, so it never lands in `terraform.tfvars`:
 
   ```bash
@@ -716,6 +755,9 @@ With `client_secret`, the **azure administrator** (see [Personas and Role Assign
   ```hcl
   auth_mode = "client_secret"
   client_id = "<service-principal-app-id-here>"
+
+  # Required when a module that uses the graph reader identity is enabled
+  graph_reader_identity_id = "<graph-reader-identity-resource-id-here>"
   ```
 
 #### Managed Identity and OIDC
@@ -723,7 +765,7 @@ With `client_secret`, the **azure administrator** (see [Personas and Role Assign
 `managed_identity` and `oidc` are designed for automated deployments by the Sandbox deployment workflow. The [rg-devops-iac](./extras/configurations/rg-devops-iac/README.md#optional-deployment-identity) configuration creates the user-assigned managed identity and its supporting resources.
 
 * **No standing roles.** Before each run or manual apply, the **azure administrator** (see [Personas and Role Assignments](#personas-and-role-assignments)) grants time-bound `Contributor` and `Role Based Access Control Administrator` with `grant-jit-roles.sh`, which applies the same ABAC condition as [Service Principal](#service-principal). See [Deployment Roles](./extras/configurations/rg-devops-iac/README.md#deployment-roles).
-* **Microsoft Graph.** If you deploy modules that create security groups, the **entra administrator** grants the application permissions with `grant-graph-permissions.sh`.
+* **Microsoft Graph.** The **entra administrator** grants Microsoft Graph application permissions to the deployment identity and the [graph reader identity](#graph-reader-identity). See [Microsoft Graph Permissions](./extras/configurations/rg-devops-iac/README.md#microsoft-graph-permissions).
 * **managed_identity** works from a terminal on `jumplinux2` (the rg-devops-iac VM) or from the workflow on its self-hosted runner.
 * **oidc** works only inside a GitHub Actions job, never from a terminal.
 * For a manual apply with `managed_identity`, add these lines to `terraform.tfvars`, using `client_id` from the rg-devops-iac `deployment_identity` output:
@@ -731,7 +773,34 @@ With `client_secret`, the **azure administrator** (see [Personas and Role Assign
   ```hcl
   auth_mode = "managed_identity"
   client_id = "<deployment-identity-client-id-here>"
+
+  # Required when a module that uses the graph reader identity is enabled
+  graph_reader_identity_id = "<graph-reader-identity-id-here>"
   ```
+
+#### Graph Reader Identity
+
+The **graph reader identity** is a shared user-assigned managed identity that modules attach to Azure resources that need to look up Microsoft Entra users, groups and service principals. It holds the Microsoft Graph application permissions `User.Read.All`, `GroupMember.Read.All` and `Application.Read.All`. These modules use it:
+
+Module | Attached to | Used for
+--- | --- | ---
+[mssql](./modules/mssql/) | Azure SQL logical server, as its primary identity | `CREATE USER ... FROM EXTERNAL PROVIDER`. See [User-assigned managed identity in Microsoft Entra ID for Azure SQL](https://learn.microsoft.com/azure/azure-sql/database/authentication-azure-ad-user-assigned-managed-identity).
+[mysql](./modules/mysql/) | Azure Database for MySQL flexible server | `CREATE AADUSER`. See [Microsoft Entra authentication for Azure Database for MySQL - Flexible Server](https://learn.microsoft.com/azure/mysql/flexible-server/concepts-azure-ad-authentication).
+
+The identity follows the principles of role separation and least privilege:
+
+* **Role separation:** granting Microsoft Graph application permissions requires the Entra `Privileged Role Administrator` role, so the **entra administrator** grants them rather than the deployment identity.
+* **Least privilege:** each identity holds only the permissions its task requires: read permissions for the **graph reader identity**, and group management permissions for the **deployment identity**.
+
+Who creates and grants the identity depends on `auth_mode`:
+
+`auth_mode` | Created by | Granted by | `graph_reader_identity_id`
+--- | --- | --- | ---
+`azure_cli` | Terraform, one per sandbox | Terraform, with the Entra `Privileged Role Administrator` role | Optional
+`client_secret` | **azure administrator**, with [Azure CLI](#service-principal) | **entra administrator**, with [Azure CLI](#service-principal) | Required
+`managed_identity`, `oidc` | rg-devops-iac Terraform, with [`enable_graph_reader_identity = true`](./extras/configurations/rg-devops-iac/README.md#optional-graph-reader-identity) | **entra administrator**, with `grant-graph-permissions.sh` | Required. Use the rg-devops-iac `graph_reader_identity` output.
+
+The identity holds only these read permissions, so services with the same needs can share it. Give any service-specific permission, such as a customer-managed key, to a separate identity. With a shared identity, Microsoft Graph sign-in logs show the identity rather than the server that made the call.
 
 ### Virtual Network Design
 

@@ -14,21 +14,15 @@ resource "azurerm_mysql_flexible_server" "this" {
 
   identity {
     type         = "UserAssigned"
-    identity_ids = [azurerm_user_assigned_identity.this.id]
+    identity_ids = [var.graph_reader_identity_id]
   }
 }
 
-# Entra authentication on MySQL Flexible Server requires a user-assigned server identity.
-resource "azurerm_user_assigned_identity" "this" {
-  name                = "${module.naming.names["user_assigned_identity"].name}-mysql"
-  resource_group_name = var.resource_group_name
-  location            = var.location
-  tags                = var.tags
-}
-
+# Entra authentication requires a user-assigned server identity. The graph reader identity's Microsoft Graph read
+# access lets the server resolve Microsoft Entra principals for CREATE AADUSER.
 resource "azurerm_mysql_flexible_server_active_directory_administrator" "this" {
   server_id   = azurerm_mysql_flexible_server.this.id
-  identity_id = azurerm_user_assigned_identity.this.id
+  identity_id = var.graph_reader_identity_id
   login       = var.sql_admin_login_name
   object_id   = var.sql_admin_object_id
   tenant_id   = data.azurerm_client_config.current.tenant_id

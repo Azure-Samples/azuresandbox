@@ -15,13 +15,13 @@
 
 This configuration implements a network isolated Azure Database for MySQL using private endpoints.
 
-The server uses Microsoft Entra-only authentication (`aad_auth_only = ON`), so native MySQL sign-in with the admin user name and password is disabled. Entra authentication on MySQL Flexible Server requires a user-assigned server identity, which this module creates.
+The server uses Microsoft Entra-only authentication (`aad_auth_only = ON`), so native MySQL sign-in with the admin user name and password is disabled. Entra authentication on MySQL Flexible Server requires a user-assigned server identity with Microsoft Graph read access. The server uses the root module's shared [graph reader identity](../../README.md#graph-reader-identity).
 
 Enabling this module also causes the *vnet-app* module to install MySQL Workbench on *jumpwin1*. MySQL Workbench is not uninstalled if this module is later disabled.
 
-Enabling this module also creates, in the root module, the same Entra ID group and dedicated SQL admin user-assigned managed identity that the *mssql* module uses (they are shared when both modules are enabled). The group is set as the MySQL Entra administrator, and its members (the operator and the SQL admin identity) sign in with the group name as the MySQL user name. A run command on *jumpwin1* uses the SQL admin identity to add *jumpwin1*'s system-assigned identity to the server as an Entra user with `SELECT` on *testdb*. The user is created with `CREATE AADUSER ... IDENTIFIED BY '<client-id>'`, so the server doesn't look it up in Microsoft Graph.
+Enabling this module also creates, in the root module, the same Entra ID group and dedicated SQL admin user-assigned managed identity that the *mssql* module uses (they are shared when both modules are enabled). The group is set as the MySQL Entra administrator, and its members (the operator and the SQL admin identity) sign in with the group name as the MySQL user name. A run command on *jumpwin1* uses the SQL admin identity to add *jumpwin1*'s system-assigned identity to the server as an Entra user with `SELECT` on *testdb*. The user is created with `CREATE AADUSER ... IDENTIFIED BY '<client-id>'`, which the server validates through Microsoft Graph, so it fails with error 9127 if the server identity lacks Graph read access.
 
-The server identity is not granted the Microsoft Graph permissions (`User.Read.All`, `GroupMember.Read.All`, `Application.Read.All`) or the *Directory Readers* role described in [Microsoft Entra authentication for Azure Database for MySQL - Flexible Server](https://learn.microsoft.com/azure/mysql/flexible-server/concepts-azure-ad-authentication#permissions), because only a Privileged Role Administrator can grant them.
+The graph reader identity holds the Microsoft Graph permissions `User.Read.All`, `GroupMember.Read.All` and `Application.Read.All` described in [Microsoft Entra authentication for Azure Database for MySQL - Flexible Server](https://learn.microsoft.com/azure/mysql/flexible-server/concepts-azure-ad-authentication#permissions). Who creates and grants it depends on `auth_mode`. See [Graph Reader Identity](../../README.md#graph-reader-identity).
 
 The Entra ID group name is the MySQL administrator user name, which is limited to 32 characters. With the default `project` and `environment` tag values (`sand` and `dev`) the name is exactly 32 characters, so longer tag values cause a validation error when this module is enabled.
 
@@ -104,6 +104,7 @@ Variable | Default | Description
 --- | --- | ---
 admin_password |  | A strong password used for admin accounts. Defined in the vnet-shared module. Native MySQL sign-in is disabled by Entra-only authentication.
 admin_username | bootstrapadmin | The user name used for admin accounts. Defined in the vnet-shared module. Native MySQL sign-in is disabled by Entra-only authentication.
+graph_reader_identity_id | | The resource ID of the user-assigned server identity with Microsoft Graph read access, used for Entra authentication. Defined in the root module.
 location | | The name of the Azure Region where resources will be provisioned. Defined in the root module.
 log_analytics_workspace_id | | The ID of the Log Analytics workspace where MySQL diagnostic logs and metrics will be sent. Defined in the vnet-shared module.
 mysql_database_name | testdb | The name of the Azure MySQL Database to be provisioned.
@@ -131,7 +132,6 @@ module.mysql[0].azurerm_mysql_flexible_server_configuration.audit_log_enabled | 
 module.mysql[0].azurerm_mysql_flexible_server_configuration.audit_log_events | audit_log_events | Selects the audit event classes (CONNECTION, DML, DDL, DCL) to be logged.
 module.mysql[0].azurerm_monitor_diagnostic_setting.this | Diagnostic Logs | The diagnostic setting that sends MySQL slow/audit logs and metrics to the Log Analytics workspace.
 module.mysql[0].azurerm_private_endpoint.this | pep&#8209;sand&#8209;dev&#8209;mysql&#8209;server | The private endpoint for the Azure MySQL flexible server.
-module.mysql[0].azurerm_user_assigned_identity.this | id&#8209;sand&#8209;dev&#8209;mysql | The user-assigned server identity required for Entra authentication.
 
 ### Output Variables
 

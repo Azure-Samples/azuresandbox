@@ -19,6 +19,8 @@ Enabling this module also causes the *vnet-app* module to install SQL Server Man
 
 Enabling this module also creates, in the root module, an Entra ID group used as the Azure SQL Entra admin and a dedicated SQL admin user-assigned managed identity. The identity is a member of the group and is attached to *jumpwin1* alongside its system-assigned identity. A run command on *jumpwin1* uses it to add *jumpwin1*'s system-assigned identity to *testdb* as a `db_datareader` user. The group and identity are shared with the *mysql* module. They are deleted when both modules are disabled and replaced with new ones when either is re-enabled, so a token cached by a previous identity can never carry a stale group membership.
 
+The server's primary identity is the root module's shared [graph reader identity](../../README.md#graph-reader-identity), whose Microsoft Graph read permissions let the server look up Entra principals, for example for `CREATE USER ... FROM EXTERNAL PROVIDER`. See [User-assigned managed identity in Microsoft Entra ID for Azure SQL](https://learn.microsoft.com/azure/azure-sql/database/authentication-azure-ad-user-assigned-managed-identity).
+
 The estimated provisioning time for this module is 10 minutes.
 
 ## Smoke Testing
@@ -85,6 +87,7 @@ This section lists input variables used in this module. Defaults can be overridd
 
 Variable | Default | Description
 --- | --- | ---
+graph_reader_identity_id | | The resource ID of the user-assigned identity with Microsoft Graph read access, set as the server's primary identity. Defined in the root module.
 location | | The name of the Azure Region where resources will be provisioned.
 log_analytics_workspace_id | | The ID of the Log Analytics workspace where SQL audit logs will be sent. Defined in the vnet-shared module.
 mssql_database_name | testdb | The name of the Azure SQL Database to be provisioned.
