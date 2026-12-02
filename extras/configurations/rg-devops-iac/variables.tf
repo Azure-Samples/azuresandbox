@@ -45,7 +45,7 @@ variable "enable_github_runner" {
 
 variable "enable_graph_reader_identity" {
   type        = bool
-  description = "Set to true to create the Azure Sandbox graph reader identity, a user-assigned managed identity that Azure Sandbox modules attach to Azure resources that look up Microsoft Entra principals. Azure Sandbox requires it with auth_mode = \"managed_identity\" or \"oidc\"."
+  description = "Set to true to create the graph reader identity, a user-assigned managed identity that configurations attach to Azure resources that look up Microsoft Entra principals. For example, Azure Sandbox requires it with auth_mode = \"managed_identity\" or \"oidc\"."
   default     = false
 }
 

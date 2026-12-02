@@ -54,7 +54,7 @@ output "deployment_identity" {
 }
 
 # The graph reader identity, or null when var.enable_graph_reader_identity is false.
-#   id:           Used as 'graph_reader_identity_id' for Azure Sandbox applies with modules that use it.
+#   id:           Used by configurations to attach the identity, for example Azure Sandbox's 'graph_reader_identity_id'.
 #   principal_id: The principal (object) id, used by grant-graph-permissions.sh.
 output "graph_reader_identity" {
   value = var.enable_graph_reader_identity ? {

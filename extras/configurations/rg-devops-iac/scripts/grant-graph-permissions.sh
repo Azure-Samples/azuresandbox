@@ -10,8 +10,8 @@
 #   * User.Read.All         reads the user added as a member.
 #   * Application.Read.All  reads the service principal added as a member.
 #
-# Graph reader identity: attached by sandbox modules to Azure resources that look up Microsoft Entra principals, for
-# example when MySQL runs CREATE AADUSER:
+# Graph reader identity: attached by configurations to Azure resources that look up Microsoft Entra principals, for
+# example when an Azure Sandbox MySQL server runs CREATE AADUSER:
 #   * User.Read.All, GroupMember.Read.All, Application.Read.All
 #
 # Works for any deployment identity: the service principal used with auth_mode = "client_secret", or the
