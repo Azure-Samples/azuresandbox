@@ -201,6 +201,50 @@ catch {
     $failed++
 }
 
+# Test 7: The server's user-assigned identity has the Microsoft Graph read permissions it needs to resolve Entra principals
+try {
+    $server = Get-AzResource -ResourceGroupName $ResourceGroupName -ResourceType 'Microsoft.Sql/servers' -Name $MssqlServerName -ErrorAction Stop
+    $serverResponse = Invoke-AzRestMethod -Method GET -Path "$($server.ResourceId)?api-version=2023-08-01" -ErrorAction Stop
+    $userAssignedIdentities = ($serverResponse.Content | ConvertFrom-Json).identity.userAssignedIdentities
+    $principalIds = @($userAssignedIdentities.PSObject.Properties.Value.principalId | Where-Object { $_ })
+
+    $graphResponse = Invoke-AzRestMethod -Method GET -Uri "https://graph.microsoft.com/v1.0/servicePrincipals(appId='00000003-0000-0000-c000-000000000000')?`$select=id,appRoles" -ErrorAction Stop
+    $graph = $graphResponse.Content | ConvertFrom-Json
+    $requiredPermissions = @('Application.Read.All', 'GroupMember.Read.All', 'User.Read.All')
+
+    $graphIssues = @()
+    if ($principalIds.Count -eq 0) {
+        $graphIssues += 'no user-assigned identity is attached'
+    }
+    else {
+        $grantedRoleIds = @()
+        foreach ($principalId in $principalIds) {
+            $assignmentsResponse = Invoke-AzRestMethod -Method GET -Uri "https://graph.microsoft.com/v1.0/servicePrincipals/$principalId/appRoleAssignments" -ErrorAction Stop
+            $grantedRoleIds += @(($assignmentsResponse.Content | ConvertFrom-Json).value | Where-Object { $_.resourceId -eq $graph.id } | ForEach-Object { $_.appRoleId })
+        }
+        foreach ($permission in $requiredPermissions) {
+            $roleId = ($graph.appRoles | Where-Object { $_.value -eq $permission -and $_.allowedMemberTypes -contains 'Application' }).id
+            if ($grantedRoleIds -notcontains $roleId) {
+                $graphIssues += "missing $permission"
+            }
+        }
+    }
+
+    if ($graphIssues.Count -eq 0) {
+        Write-TestResult $moduleName 'PASS' ("Server identity has Microsoft Graph permissions: " + ($requiredPermissions -join ', ')) -SanitizedMessage 'Server identity has the required Microsoft Graph permissions'
+        $passed++
+    }
+    else {
+        Write-TestResult $moduleName 'FAIL' ("Server identity Microsoft Graph issues: " + ($graphIssues -join '; ')) -SanitizedMessage 'Server identity Microsoft Graph issues: <value>'
+        $failed++
+    }
+}
+catch {
+    Write-TestResult $moduleName 'FAIL' "Failed to verify Microsoft Graph permissions for server '$MssqlServerName'" -SanitizedMessage 'Failed to verify Microsoft Graph permissions for server ''<value>'''
+    Write-TestResult $moduleName 'FAIL' "Exception: $_" -SanitizedMessage 'Exception: <value>'
+    $failed++
+}
+
 # Summary
 $total = $passed + $failed
 Write-TestResult $moduleName 'SUMMARY' ("Passed: $passed Failed: $failed Total: $total")

@@ -19,6 +19,16 @@ variable "admin_username" {
   }
 }
 
+variable "graph_reader_identity_id" {
+  type        = string
+  description = "The resource ID of the shared user-assigned managed identity with Microsoft Graph read access (User.Read.All, GroupMember.Read.All, Application.Read.All). Attached to the server so it can look up Microsoft Entra users, groups and service principals."
+
+  validation {
+    condition     = can(regex("(?i)^/subscriptions/[0-9a-f-]+/resourceGroups/[^/]+/providers/Microsoft\\.ManagedIdentity/userAssignedIdentities/[^/]+$", var.graph_reader_identity_id))
+    error_message = "Must be a user-assigned managed identity resource ID."
+  }
+}
+
 variable "location" {
   type        = string
   description = "The name of the Azure Region where resources will be provisioned."
@@ -78,6 +88,26 @@ variable "resource_group_name" {
   validation {
     condition     = can(regex("^[a-zA-Z0-9._()-]{1,90}$", var.resource_group_name))
     error_message = "Must conform to Azure resource group naming requirements: it can only contain alphanumeric characters, periods (.), underscores (_), parentheses (()), and hyphens (-), and must be between 1 and 90 characters long."
+  }
+}
+
+variable "sql_admin_login_name" {
+  type        = string
+  description = "The name of the Entra ID group to be set as the MySQL server Entra administrator. Group members sign in with this name as the MySQL user name."
+
+  validation {
+    condition     = length(var.sql_admin_login_name) > 0 && length(var.sql_admin_login_name) <= 32
+    error_message = "Must be between 1 and 32 characters long (the MySQL user name limit). Shorten the 'project' or 'environment' tag values."
+  }
+}
+
+variable "sql_admin_object_id" {
+  type        = string
+  description = "The object ID of the Entra ID group to be set as the MySQL server Entra administrator."
+
+  validation {
+    condition     = can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.sql_admin_object_id))
+    error_message = "Must be a valid GUID."
   }
 }
 

@@ -43,6 +43,12 @@ variable "enable_github_runner" {
   default     = false
 }
 
+variable "enable_graph_reader_identity" {
+  type        = bool
+  description = "Set to true to create the graph reader identity, a user-assigned managed identity that configurations attach to Azure resources that look up Microsoft Entra principals. For example, Azure Sandbox requires it with auth_mode = \"managed_identity\" or \"oidc\"."
+  default     = false
+}
+
 variable "enable_image_gallery" {
   type        = bool
   description = "Set to true to create the optional Azure Compute Gallery, image definitions, Azure VM Image Builder templates and build networking used to pre-build Azure Sandbox VM images."

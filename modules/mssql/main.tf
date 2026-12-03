@@ -7,6 +7,14 @@ resource "azurerm_mssql_server" "this" {
   minimum_tls_version           = "1.2"
   public_network_access_enabled = false
 
+  # The graph reader identity lets the server resolve Microsoft Entra principals, e.g. CREATE USER ... FROM EXTERNAL PROVIDER.
+  primary_user_assigned_identity_id = var.graph_reader_identity_id
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [var.graph_reader_identity_id]
+  }
+
   azuread_administrator {
     azuread_authentication_only = true
     login_username              = var.sql_admin_login_name

@@ -38,6 +38,7 @@ function Connect-SandboxOidc {
     try {
         $null = Get-AzAccessToken -AsSecureString -ErrorAction Stop
         $null = Get-AzAccessToken -ResourceTypeName KeyVault -AsSecureString -ErrorAction Stop
+        $null = Get-AzAccessToken -ResourceTypeName MSGraph -AsSecureString -ErrorAction Stop
     }
     catch { throw "Azure PowerShell could not get the access tokens the tests need: $_" }
     az account get-access-token --output none

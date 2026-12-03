@@ -44,8 +44,9 @@ In the rg-devops-iac Getting Started, follow the [Log In](../../README.md#step-1
 Create `terraform.tfvars` as in the rg-devops-iac [Configure Variables](../../README.md#step-4-configure-variables) step, then add the runner settings from [Workflow configuration](../../../../../CONTRIBUTING.md#workflow-configuration). For example, with `oidc`:
 
 ```hcl
-deployment_identity  = "oidc"
-enable_github_runner = true
+enable_graph_reader_identity = true
+deployment_identity          = "oidc"
+enable_github_runner         = true
 ```
 
 ### Step 3: Create a Registration Token
@@ -73,6 +74,7 @@ Make a note of the following values. They are used in subsequent steps.
 Value | From | Used in | Modes
 --- | --- | --- | ---
 Deployment identity client id | `deployment_identity.client_id` in `terraform output` | `client_id` in `SANDBOX_TFVARS_HCL` | Both
+Graph reader identity id | `graph_reader_identity.id` in `terraform output` | `graph_reader_identity_id` in `SANDBOX_TFVARS_HCL` | Both
 Storage account name | `resource_names.storage_account` in `terraform output` | `storage_account_name` in `SANDBOX_BACKEND_HCL` | Both
 Tenant id | `entra_tenant_id` in `terraform.tfvars` | `SANDBOX_BACKEND_HCL`, `SANDBOX_TFVARS_HCL`, `AZURE_TENANT_ID` | Both
 Subscription id | `subscription_id` in `terraform.tfvars` | `SANDBOX_BACKEND_HCL`, `SANDBOX_TFVARS_HCL` | Both
@@ -83,7 +85,7 @@ Runner power state identity client id | `github_runner.power_state_identity_clie
 
 ### Step 6: Grant Microsoft Graph Permissions
 
-If the sandbox configuration uses Microsoft Graph, for example to create security groups, the **entra administrator** grants the deployment identity standing Microsoft Graph permissions. See rg-devops-iac [Microsoft Graph Permissions](../../README.md#microsoft-graph-permissions).
+If the sandbox configuration uses Microsoft Graph, for example to create security groups, the **entra administrator** grants the deployment identity and the graph reader identity standing Microsoft Graph permissions. See rg-devops-iac [Granting Microsoft Graph Permissions](../../README.md#optional-granting-microsoft-graph-permissions).
 
 ```bash
 ./scripts/grant-graph-permissions.sh
@@ -115,12 +117,13 @@ terraform {
 Example `SANDBOX_TFVARS_HCL` for a release run with `oidc`:
 
 ```hcl
-auth_mode          = "oidc"
-client_id          = "<deployment_identity.client_id>"
-entra_tenant_id    = "<entra-tenant-id>"
-location           = "<location>"
-operator_object_id = "<operator-object-id>"
-subscription_id    = "<azure-subscription-id>"
+auth_mode                = "oidc"
+client_id                = "<deployment_identity.client_id>"
+entra_tenant_id          = "<entra-tenant-id>"
+graph_reader_identity_id = "<graph_reader_identity.id>"
+location                 = "<location>"
+operator_object_id       = "<operator-object-id>"
+subscription_id          = "<azure-subscription-id>"
 
 tags = {
   project     = "sand",
@@ -277,7 +280,7 @@ With `deployment_identity = "oidc"`, this module adds GitHub Actions federated i
 
 * Each federated credential has issuer `https://token.actions.githubusercontent.com`, audience `api://AzureADTokenExchange` and a subject such as `repository_owner_id:987654321:repository_id:123456789:environment:sandbox-deployment`. `github_subjects` in the `deployment_identity` output lists them.
 * The subjects use numeric repository and owner ids, which don't change on a rename. Terraform looks them up anonymously from the GitHub API on each plan, which works only for public repositories. For a private repository, set `github_repository_id` (`gh api repos/OWNER/NAME --jq .id`) and `github_repository_owner_id` (`gh api repos/OWNER/NAME --jq .owner.id`).
-* The unit-test stage signs in once. A GitHub Actions OIDC token expires after 5 minutes, after which the session can't get a token for a new audience. So `Connect-SandboxRunner.ps1` gets the Azure Resource Manager and Key Vault tokens the tests use right after sign-in. If a later token request still fails because the OIDC token has expired, the test signs in again once with a new OIDC token and retries.
+* The unit-test stage signs in once. A GitHub Actions OIDC token expires after 5 minutes, after which the session can't get a token for a new audience. So `Connect-SandboxRunner.ps1` gets the Azure Resource Manager, Key Vault and Microsoft Graph tokens the tests use right after sign-in. If a later token request still fails because the OIDC token has expired, the test signs in again once with a new OIDC token and retries.
 
 #### OIDC Subject Claim Template
 

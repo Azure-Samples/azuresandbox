@@ -39,9 +39,35 @@ data "azurerm_shared_image_versions" "vm_images" {
 }
 #endregion
 
+#region graph-reader-identity
+# Shared identity for modules whose resources need Microsoft Graph read access, created here only with
+# auth_mode = azure_cli. Granting Microsoft Graph application permissions requires the operator to have Privileged Role
+# Administrator active. Other auth modes supply a pre-granted identity in var.graph_reader_identity_id, so the deployment
+# identity doesn't need AppRoleAssignment.ReadWrite.All.
+data "azuread_service_principal" "msgraph" {
+  count     = local.create_graph_reader_identity ? 1 : 0
+  client_id = "00000003-0000-0000-c000-000000000000"
+}
+
+resource "azurerm_user_assigned_identity" "graph_reader" {
+  count               = local.create_graph_reader_identity ? 1 : 0
+  name                = "${module.naming.names["user_assigned_identity"].name}-graph-reader"
+  resource_group_name = azurerm_resource_group.this.name
+  location            = azurerm_resource_group.this.location
+  tags                = local.tags
+}
+
+resource "azuread_app_role_assignment" "graph_reader" {
+  for_each            = local.create_graph_reader_identity ? local.graph_reader_permissions : toset([])
+  app_role_id         = data.azuread_service_principal.msgraph[0].app_role_ids[each.key]
+  principal_object_id = azurerm_user_assigned_identity.graph_reader[0].principal_id
+  resource_object_id  = data.azuread_service_principal.msgraph[0].object_id
+}
+#endregion
+
 #region resources
 resource "azuread_group" "sql_admins" {
-  count            = var.enable_module_mssql ? 1 : 0
+  count            = local.enable_sql_admins ? 1 : 0
   display_name     = "grp-sql-admins-${var.tags["project"]}-${var.tags["environment"]}-${element(split("-", azurerm_resource_group.this.name), length(split("-", azurerm_resource_group.this.name)) - 1)}"
   security_enabled = true
   members          = [var.operator_object_id, azurerm_user_assigned_identity.sql_admin[0].principal_id]
@@ -94,11 +120,60 @@ resource "azurerm_virtual_machine_run_command" "create_mssql_db_user" {
   ]
 }
 
-# Dedicated SQL admin identity, attached to jumpwin1 and used only by create_mssql_db_user.
-# It is created and destroyed with the mssql module, like sql_admins, so each re-enable gets a
-# new identity with no cached tokens carrying a stale groups claim (#772).
+resource "azurerm_virtual_machine_run_command" "create_mysql_db_user" {
+  count              = var.enable_module_mysql ? 1 : 0
+  name               = "${module.naming.names["virtual_machine_extension"].name}-${module.vnet_app[0].resource_names.virtual_machine_jumpwin1}-CreateMysqlDbUser"
+  location           = azurerm_resource_group.this.location
+  virtual_machine_id = module.vnet_app[0].resource_ids.virtual_machine_jumpwin1
+
+  source {
+    script = file("${path.module}/scripts/Create-AzMySqlDbUser.ps1")
+  }
+
+  parameter {
+    name  = "MysqlServerFqdn"
+    value = module.mysql[0].fqdns.mysql_server
+  }
+
+  parameter {
+    name  = "MysqlDatabaseName"
+    value = module.mysql[0].resource_names.mysql_db
+  }
+
+  parameter {
+    name  = "VmName"
+    value = module.vnet_app[0].resource_names.virtual_machine_jumpwin1
+  }
+
+  parameter {
+    name  = "SqlAdminUamiClientId"
+    value = azurerm_user_assigned_identity.sql_admin[0].client_id
+  }
+
+  parameter {
+    name  = "SqlAdminLoginName"
+    value = azuread_group.sql_admins[0].display_name
+  }
+
+  parameter {
+    name  = "SqlAdminGroupObjectId"
+    value = azuread_group.sql_admins[0].object_id
+  }
+
+  # Serialized after create_mssql_db_user so the two run commands never run on jumpwin1 at once.
+  depends_on = [
+    module.mysql,
+    module.vnet_app,
+    azurerm_virtual_machine_run_command.create_mssql_db_user,
+  ]
+}
+
+# Dedicated SQL admin identity, attached to jumpwin1 and used only by create_mssql_db_user and
+# create_mysql_db_user. It is created and destroyed with the mssql and mysql modules, like
+# sql_admins, so each re-enable gets a new identity with no cached tokens carrying a stale
+# groups claim (#772).
 resource "azurerm_user_assigned_identity" "sql_admin" {
-  count               = var.enable_module_mssql ? 1 : 0
+  count               = local.enable_sql_admins ? 1 : 0
   name                = "${module.naming.names["user_assigned_identity"].name}-sqladmin"
   resource_group_name = azurerm_resource_group.this.name
   location            = azurerm_resource_group.this.location
@@ -295,7 +370,7 @@ module "vnet_app" {
   private_dns_zones               = module.vnet_shared.private_dns_zones
   private_endpoint_subnet_id      = module.vnet_shared.resource_ids["subnet_privatelink"]
   resource_group_name             = azurerm_resource_group.this.name
-  sql_admin_uami_id               = var.enable_module_mssql ? azurerm_user_assigned_identity.sql_admin[0].id : null
+  sql_admin_uami_id               = local.enable_sql_admins ? azurerm_user_assigned_identity.sql_admin[0].id : null
   tags                            = local.tags
   unique_seed                     = module.naming.names["resource_group"].unique_seed
   operator_object_id              = var.operator_object_id
@@ -369,6 +444,7 @@ module "mssql" {
 
   count = var.enable_module_mssql ? 1 : 0
 
+  graph_reader_identity_id   = local.graph_reader_identity_id
   location                   = azurerm_resource_group.this.location
   log_analytics_workspace_id = module.vnet_shared.resource_ids["log_analytics_workspace"]
   private_dns_zone_id        = module.vnet_shared.private_dns_zones["privatelink.database.windows.net"].id
@@ -389,10 +465,13 @@ module "mysql" {
 
   admin_password             = module.vnet_shared.admin_password
   admin_username             = module.vnet_shared.admin_username
+  graph_reader_identity_id   = local.graph_reader_identity_id
   location                   = azurerm_resource_group.this.location
   log_analytics_workspace_id = module.vnet_shared.resource_ids["log_analytics_workspace"]
   private_dns_zone_id        = module.vnet_shared.private_dns_zones["privatelink.mysql.database.azure.com"].id
   resource_group_name        = azurerm_resource_group.this.name
+  sql_admin_login_name       = azuread_group.sql_admins[0].display_name
+  sql_admin_object_id        = azuread_group.sql_admins[0].object_id
   subnet_id                  = module.vnet_shared.resource_ids["subnet_privatelink"]
   tags                       = local.tags
   unique_seed                = module.naming.names["resource_group"].unique_seed

@@ -15,6 +15,29 @@ locals {
 
   tags = merge(var.tags, var.additional_tags)
 
+  # The SQL admin group and identity are the Entra administrator for both mssql and mysql.
+  enable_sql_admins = var.enable_module_mssql || var.enable_module_mysql
+
+  # Modules that use the shared graph reader identity. Keep in sync with the graph_reader_identity_id validation and the
+  # root README "Graph Reader Identity" table.
+  enable_graph_reader_identity = var.enable_module_mssql || var.enable_module_mysql
+
+  # With auth_mode = azure_cli and no pre-created identity, Terraform creates the identity and grants it Microsoft Graph
+  # permissions. Other auth modes must supply var.graph_reader_identity_id (enforced by its validation).
+  create_graph_reader_identity = local.enable_graph_reader_identity && var.graph_reader_identity_id == null && var.auth_mode == "azure_cli"
+
+  graph_reader_permissions = toset(["Application.Read.All", "GroupMember.Read.All", "User.Read.All"])
+
+  # The graph reader identity passed to modules that use it, from one of two sources:
+  #   * Created here: auth_mode = azure_cli with var.graph_reader_identity_id unset. Referencing the app role assignments
+  #     makes the modules wait for the Microsoft Graph permissions, so their resources get Graph tokens with them.
+  #   * Pre-created: var.graph_reader_identity_id, required for client_secret, managed_identity and oidc, and optional
+  #     for azure_cli. Created outside this configuration (by the azure administrator for client_secret, or by
+  #     rg-devops-iac for managed_identity and oidc) and granted its permissions by the entra administrator.
+  graph_reader_identity_id = local.create_graph_reader_identity ? (
+    length(azuread_app_role_assignment.graph_reader) > 0 ? azurerm_user_assigned_identity.graph_reader[0].id : null
+  ) : var.graph_reader_identity_id
+
   # Custom images (var.vm_image_gallery_id set): image definitions required by the enabled modules.
   vm_image_gallery = var.vm_image_gallery_id == null ? null : {
     name                = split("/", var.vm_image_gallery_id)[8]

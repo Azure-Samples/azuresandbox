@@ -6,7 +6,7 @@ param(
     [string]$MysqlDatabaseName,
 
     [Parameter(Mandatory = $true)]
-    [string]$KeyVaultName,
+    [string]$MysqlUserName,
 
     [ValidateSet('true', 'false')]
     [string]$VerboseResults = 'false'
@@ -92,25 +92,30 @@ catch {
     $failed++
 }
 
-# Test 3: Key Vault credential retrieval via managed identity
-$adminUsername = $null
-$adminPassword = $null
-
+# Test 3: Entra ID token acquisition via managed identity
+$token = $null
 try {
     Connect-AzAccount -Identity -ErrorAction Stop | Out-Null
-    $adminUsername = Get-AzKeyVaultSecret -VaultName $KeyVaultName -Name 'adminuser' -AsPlainText -ErrorAction Stop
-    $adminPassword = Get-AzKeyVaultSecret -VaultName $KeyVaultName -Name 'adminpassword' -AsPlainText -ErrorAction Stop
-    Write-TestResult $moduleName 'PASS' "MySQL: Retrieved credentials from Key Vault '$KeyVaultName'" -SanitizedMessage 'MySQL: Retrieved credentials from Key Vault ''<value>'''
+    $rawToken = (Get-AzAccessToken -ResourceUrl 'https://ossrdbms-aad.database.windows.net' -ErrorAction Stop).Token
+    if ($rawToken -is [System.Security.SecureString]) {
+        $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($rawToken)
+        $token = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
+        [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+    } else {
+        $token = $rawToken
+    }
+    Write-TestResult $moduleName 'PASS' "MySQL: Acquired Entra ID token for managed identity" -SanitizedMessage 'MySQL: Acquired Entra ID token for managed identity'
     $passed++
 }
 catch {
-    Write-TestResult $moduleName 'FAIL' "MySQL: Failed to retrieve credentials from Key Vault '$KeyVaultName': $_" -SanitizedMessage 'MySQL: Failed to retrieve credentials from Key Vault ''<value>'': <value>'
+    Write-TestResult $moduleName 'FAIL' "MySQL: Failed to acquire Entra ID token: $_" -SanitizedMessage 'MySQL: Failed to acquire Entra ID token: <value>'
     $failed++
 }
 
-# Test 4: MySQL query via the CLI shipped with MySQL Workbench
+# Test 4: MySQL query with Entra authentication via the CLI shipped with MySQL Workbench
 # Workbench 8.0.x ships mysql.exe; Workbench 26.x ships MySQL Shell (mysqlsh.exe) instead.
-if ($adminUsername -and $adminPassword) {
+# The token is sent as a cleartext password, so the cleartext plugin must be enabled.
+if ($token) {
     $mysqlExe = $null
     $searchPaths = @(
         "${env:ProgramFiles}\MySQL\MySQL Workbench*",
@@ -133,23 +138,39 @@ if ($adminUsername -and $adminPassword) {
     if ($mysqlExe) {
         $mysqlExeName = Split-Path $mysqlExe -Leaf
         Write-Log "MySQL: Found $mysqlExeName at '$mysqlExe'"
+        $optionFile = $null
+        $scriptFile = $null
         try {
             $query = "SELECT DATABASE() AS DatabaseName;"
             if ($mysqlExeName -eq 'mysqlsh.exe') {
-                $output = $adminPassword | & $mysqlExe --sql --host=$MysqlServerFqdn --port=3306 --user=$adminUsername --schema=$MysqlDatabaseName --ssl-mode=REQUIRED --passwords-from-stdin --save-passwords=never --result-format=tabbed --execute=$query 2>&1
+                # The token goes in an environment variable: --passwords-from-stdin corrupts tokens of this
+                # length (error 9125). auth-method alone doesn't enable the cleartext plugin (error 2059).
+                $scriptFile = Join-Path ([System.IO.Path]::GetTempPath()) "$([guid]::NewGuid()).py"
+                Set-Content -Path $scriptFile -Encoding ASCII -Value @'
+import os
+session = mysql.get_classic_session({'host': os.environ['MYSQL_ENTRA_HOST'], 'port': 3306, 'user': os.environ['MYSQL_ENTRA_USER'], 'password': os.environ['MYSQL_ENTRA_TOKEN'], 'schema': os.environ['MYSQL_ENTRA_SCHEMA'], 'ssl-mode': 'REQUIRED', 'auth-method': 'clear_text_password'})
+for row in session.run_sql(os.environ['MYSQL_ENTRA_QUERY']).fetch_all():
+    print(row[0])
+session.close()
+'@
+                $env:LIBMYSQL_ENABLE_CLEARTEXT_PLUGIN = '1'
+                $env:MYSQL_ENTRA_HOST = $MysqlServerFqdn
+                $env:MYSQL_ENTRA_USER = $MysqlUserName
+                $env:MYSQL_ENTRA_TOKEN = $token
+                $env:MYSQL_ENTRA_SCHEMA = $MysqlDatabaseName
+                $env:MYSQL_ENTRA_QUERY = $query
+                $output = & $mysqlExe --py --no-wizard --file $scriptFile 2>&1
             }
             else {
-                $env:MYSQL_PWD = $adminPassword
-                $output = & $mysqlExe --host=$MysqlServerFqdn --port=3306 --user=$adminUsername --database=$MysqlDatabaseName --ssl-mode=REQUIRED --batch --skip-column-names --execute=$query 2>&1
-                $env:MYSQL_PWD = $null
+                $optionFile = [System.IO.Path]::GetTempFileName()
+                Set-Content -Path $optionFile -Value "[client]`npassword=`"$token`"" -Encoding ASCII
+                $output = & $mysqlExe --defaults-extra-file=$optionFile --host=$MysqlServerFqdn --port=3306 --user=$MysqlUserName --database=$MysqlDatabaseName --ssl-mode=REQUIRED --enable-cleartext-plugin --batch --skip-column-names --execute=$query 2>&1
             }
             $exitCode = $LASTEXITCODE
             $result = @($output | ForEach-Object { "$_".Trim() } | Where-Object { $_ -eq $MysqlDatabaseName }) | Select-Object -First 1
 
-            Disconnect-AzAccount -ErrorAction SilentlyContinue | Out-Null
-
             if ($exitCode -eq 0 -and $result -eq $MysqlDatabaseName) {
-                Write-TestResult $moduleName 'PASS' "MySQL: Connected to '$result' as '$adminUsername' via private endpoint using $mysqlExeName" -SanitizedMessage 'MySQL: Connected to ''<value>'' as ''<value>'' via private endpoint using <value>'
+                Write-TestResult $moduleName 'PASS' "MySQL: Connected to '$result' as Entra user '$MysqlUserName' via private endpoint using $mysqlExeName" -SanitizedMessage 'MySQL: Connected to ''<value>'' as Entra user ''<value>'' via private endpoint using <value>'
                 $passed++
             }
             elseif ($exitCode -ne 0) {
@@ -162,22 +183,27 @@ if ($adminUsername -and $adminPassword) {
             }
         }
         catch {
-            $env:MYSQL_PWD = $null
             Write-TestResult $moduleName 'FAIL' "MySQL: SQL query failed: $_" -SanitizedMessage 'MySQL: SQL query failed: <value>'
             $failed++
-            Disconnect-AzAccount -ErrorAction SilentlyContinue | Out-Null
+        }
+        finally {
+            'LIBMYSQL_ENABLE_CLEARTEXT_PLUGIN', 'MYSQL_ENTRA_HOST', 'MYSQL_ENTRA_USER', 'MYSQL_ENTRA_TOKEN', 'MYSQL_ENTRA_SCHEMA', 'MYSQL_ENTRA_QUERY' |
+                ForEach-Object { Remove-Item -Path "Env:$_" -ErrorAction SilentlyContinue }
+            if ($scriptFile) { Remove-Item -Path $scriptFile -Force -ErrorAction SilentlyContinue }
+            if ($optionFile) { Remove-Item -Path $optionFile -Force -ErrorAction SilentlyContinue }
         }
     }
     else {
         Write-TestResult $moduleName 'FAIL' "MySQL: mysql.exe or mysqlsh.exe not found in standard MySQL installation paths" -SanitizedMessage 'MySQL: mysql.exe or mysqlsh.exe not found in standard MySQL installation paths'
         $failed++
-        Disconnect-AzAccount -ErrorAction SilentlyContinue | Out-Null
     }
 }
 else {
-    Write-TestResult $moduleName 'FAIL' "MySQL: Skipped SQL query - no credentials available" -SanitizedMessage 'MySQL: Skipped SQL query - no credentials available'
+    Write-TestResult $moduleName 'FAIL' "MySQL: Skipped SQL query - no token available" -SanitizedMessage 'MySQL: Skipped SQL query - no token available'
     $failed++
 }
+
+Disconnect-AzAccount -ErrorAction SilentlyContinue | Out-Null
 
 # Summary
 $total = $passed + $failed
