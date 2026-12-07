@@ -17,9 +17,9 @@
 #   ./scripts/Invoke-CIChecks.sh bash terraform  # run only the named checks
 #
 # Available checks (map 1:1 to a CI workflow):
-#   bash        ShellCheck                  (ci-bash.yml)        pin 0.11.0
+#   bash        ShellCheck                  (ci-bash.yml)        pin 0.12.0
 #   powershell  PSScriptAnalyzer            (ci-powershell.yml)  pin 1.25.0
-#   markdown    markdownlint-cli2           (ci-docs.yml)        pin 0.24.1, requires Node.js 22 (ci-docs.yml actions/setup-node)
+#   markdown    markdownlint-cli2           (ci-docs.yml)        pin 0.24.2, requires Node.js 22 (ci-docs.yml actions/setup-node)
 #   links       lychee (offline/internal)   (ci-docs.yml)
 #   actions     actionlint                  (ci-actions.yml)     pin 1.7.12
 #   secrets     gitleaks                    (ci-secrets.yml)     pin 8.30.1
@@ -98,7 +98,7 @@ skip() {
 }
 
 check_bash() {
-    have shellcheck || { skip bash "install shellcheck 0.11.0 (https://github.com/koalaman/shellcheck/releases)"; return; }
+    have shellcheck || { skip bash "install shellcheck 0.12.0 (https://github.com/koalaman/shellcheck/releases)"; return; }
     run_check bash "$repo_root/scripts/Invoke-ShellCheck.sh"
 }
 
@@ -149,7 +149,7 @@ check_markdown() {
     if [ -n "$node_major" ] && [ "$node_major" != "22" ]; then
         printf '\n=== markdown ===\nWARNING: Node.js v%s detected; ci-docs.yml pins Node 22 (actions/setup-node@v7). Install Node 22.x for full CI parity.\n' "$node_major"
     fi
-    run_check markdown npx --yes markdownlint-cli2@0.24.1
+    run_check markdown npx --yes markdownlint-cli2@0.24.2
 }
 
 check_links() {
