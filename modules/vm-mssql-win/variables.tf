@@ -261,6 +261,17 @@ variable "vm_mssql_win_size" {
   }
 }
 
+variable "vm_mssql_win_sql_license_type" {
+  type        = string
+  description = "The SQL Server license type used to register the virtual machine with the SQL IaaS Agent extension: 'PAYG', 'AHUB' or 'DR'."
+  # default     = "PAYG" # Now sourced from root variable 'vm_mssql_win_sql_license_type'; see main.tf.
+
+  validation {
+    condition     = contains(["PAYG", "AHUB", "DR"], var.vm_mssql_win_sql_license_type)
+    error_message = "The 'vm_mssql_win_sql_license_type' must be one of 'PAYG', 'AHUB' or 'DR'."
+  }
+}
+
 variable "vm_mssql_win_storage_account_type_data_disks" {
   type        = string
   description = "The storage type to be used for the VMs data disks."
