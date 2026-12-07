@@ -46,7 +46,7 @@ log "Logging into container registry '${REGISTRY_NAME}'..."
 az acr login --name "${REGISTRY_NAME}" 1>/dev/null
 
 # Idempotency: skip the build if this tag already exists in the registry.
-if az acr repository show-tags --name "${REGISTRY_NAME}" --repository "${IMAGE_REPOSITORY}" --output tsv 2>/dev/null | grep -qx "${IMAGE_TAG}"; then
+if grep -qx "${IMAGE_TAG}" <<<"$(az acr repository show-tags --name "${REGISTRY_NAME}" --repository "${IMAGE_REPOSITORY}" --output tsv 2>/dev/null)"; then
     log "Image '${target}' already present in the registry; nothing to do."
     exit 0
 fi

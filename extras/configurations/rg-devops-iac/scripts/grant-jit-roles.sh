@@ -99,7 +99,7 @@ for tool in az jq yq $([[ "${PRINT_CONDITION}" == true ]] || echo terraform); do
     exit 1
   fi
 done
-if yq --version 2>&1 | grep -qi mikefarah; then
+if grep -qi mikefarah <<<"$(yq --version 2>&1)"; then
   echo "Error: this script needs the jq-based yq ('sudo apt install yq' or 'pip3 install yq'), not mikefarah/yq."
   exit 1
 fi
