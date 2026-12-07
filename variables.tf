@@ -358,6 +358,17 @@ variable "vm_mssql_win_size" {
   }
 }
 
+variable "vm_mssql_win_sql_license_type" {
+  type        = string
+  description = "The SQL Server license type used to register 'mssqlwin1' with the SQL IaaS Agent extension: 'PAYG' (pay-as-you-go), 'AHUB' (Azure Hybrid Benefit) or 'DR' (free disaster recovery replica). The default SQL Server Developer edition image has no SQL Server license charge."
+  default     = "PAYG"
+
+  validation {
+    condition     = contains(["PAYG", "AHUB", "DR"], var.vm_mssql_win_sql_license_type)
+    error_message = "The 'vm_mssql_win_sql_license_type' must be one of 'PAYG', 'AHUB' or 'DR'."
+  }
+}
+
 variable "vm_mssql_win_zone" {
   type        = string
   description = "The availability zone for the database server virtual machine 'mssqlwin1'. Required because the module's SQL Server data and log disks use Premium SSD v2 (PremiumV2_LRS), which is a zonal-only disk type."

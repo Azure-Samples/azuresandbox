@@ -550,6 +550,7 @@ vm_avd_size | `Standard_D4s_v6` | VM size for AVD session hosts `sessionhost1` a
 vm_image_gallery_id | `null` | Resource ID of an Azure Compute Gallery with custom images, in the sandbox subscription and region. `null` uses platform images. See [Custom images](#custom-images).
 vm_jumpbox_size | `Standard_D2ls_v6` | VM size for `jumpwin1`, `jumplinux1` and `adds1`, plus `jumpwin2` and `adds2` with vnet-onprem. Must be a v6 D-series size (`Standard_D<vCPU>[a][l][d]s_v6`), which supports Trusted Launch, the NVMe disk controller and Accelerated Networking.
 vm_mssql_win_size | `Standard_D4ds_v6` | VM size for `mssqlwin1`. Must be a Ddsv6 or Edsv6 size with at least 4 vCPUs.
+vm_mssql_win_sql_license_type | `PAYG` | SQL Server license type for the SQL IaaS Agent extension registration of `mssqlwin1`: `PAYG`, `AHUB` (Azure Hybrid Benefit) or `DR`.
 vm_mssql_win_zone | `2` | Availability zone for `mssqlwin1`, required by its Premium SSD v2 disks.
 
 ### Root Module Resources

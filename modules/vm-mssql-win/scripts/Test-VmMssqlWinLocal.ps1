@@ -41,6 +41,10 @@ function Write-TestResult {
 # AutomaticByPlatform with Customer Managed Schedules (bypass platform safety checks) and is assigned to the
 # sandbox's Azure Update Manager maintenance configuration (owned by vnet-shared). With the bypass flag on, an
 # unassigned VM is never patched by Azure, so the assignment is checked too.
+#
+# SQL IaaS Agent: mssqlwin1 is registered with the SQL IaaS Agent extension at deploy time (platform image and custom
+# image), which creates a SQL virtual machine resource with the same name as the VM. It's registered in Full mode with
+# least privilege mode, which the service applies only in Full mode.
 $WarningPreference = 'SilentlyContinue'
 $ProgressPreference = 'SilentlyContinue'
 
@@ -177,6 +181,50 @@ try {
 }
 catch {
     Write-TestResult $moduleName 'FAIL' "Failed to verify baseline settings for VM '$VmName'" -SanitizedMessage 'Failed to verify VM baseline settings'
+    Write-TestResult $moduleName 'FAIL' "Exception: $_" -SanitizedMessage 'Exception: <value>'
+    $failed++
+}
+
+# Test 4: The VM is registered with the SQL IaaS Agent extension: a SQL virtual machine resource with the VM's name
+# exists, is linked to the VM, provisioned successfully and is in Full mode with least privilege mode.
+try {
+    if (-not $vm) {
+        throw "VM '$VmName' wasn't found"
+    }
+
+    $sqlVmId = $vm.ResourceId -replace '/providers/Microsoft\.Compute/virtualMachines/', '/providers/Microsoft.SqlVirtualMachine/sqlVirtualMachines/'
+    $response = Invoke-AzRestMethod -Method GET -Path "$($sqlVmId)?api-version=2023-10-01" -ErrorAction Stop
+    if ($response.StatusCode -ne 200) {
+        throw "GET SQL virtual machine returned HTTP $($response.StatusCode)"
+    }
+
+    $sqlVmProperties = ($response.Content | ConvertFrom-Json).properties
+
+    $registrationIssues = @()
+    if ($sqlVmProperties.provisioningState -ne 'Succeeded') {
+        $registrationIssues += "provisioningState is '$($sqlVmProperties.provisioningState)', expected 'Succeeded'"
+    }
+    if ($sqlVmProperties.virtualMachineResourceId -ne $vm.ResourceId) {
+        $registrationIssues += "virtualMachineResourceId is '$($sqlVmProperties.virtualMachineResourceId)', expected '$($vm.ResourceId)'"
+    }
+    if ($sqlVmProperties.sqlManagement -ne 'Full') {
+        $registrationIssues += "sqlManagement is '$($sqlVmProperties.sqlManagement)', expected 'Full'"
+    }
+    if ($sqlVmProperties.leastPrivilegeMode -ne 'Enabled') {
+        $registrationIssues += "leastPrivilegeMode is '$($sqlVmProperties.leastPrivilegeMode)', expected 'Enabled'"
+    }
+
+    if ($registrationIssues.Count -eq 0) {
+        Write-TestResult $moduleName 'PASS' "VM '$VmName' is registered with the SQL IaaS Agent extension (license type '$($sqlVmProperties.sqlServerLicenseType)', Full mode, least privilege mode)" -SanitizedMessage 'VM is registered with the SQL IaaS Agent extension (Full mode, least privilege mode)'
+        $passed++
+    }
+    else {
+        Write-TestResult $moduleName 'FAIL' ("VM '$VmName' SQL IaaS Agent registration: " + ($registrationIssues -join '; ')) -SanitizedMessage 'SQL IaaS Agent registration: <value>'
+        $failed++
+    }
+}
+catch {
+    Write-TestResult $moduleName 'FAIL' "Failed to verify SQL IaaS Agent registration for VM '$VmName'" -SanitizedMessage 'Failed to verify the SQL IaaS Agent registration'
     Write-TestResult $moduleName 'FAIL' "Exception: $_" -SanitizedMessage 'Exception: <value>'
     $failed++
 }

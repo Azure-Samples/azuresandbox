@@ -1,12 +1,14 @@
 output "resource_ids" {
   value = {
-    virtual_machine_mssqlwin1 = azurerm_windows_virtual_machine.this.id
+    sql_virtual_machine_mssqlwin1 = azapi_resource.sql_virtual_machine.id
+    virtual_machine_mssqlwin1     = azurerm_windows_virtual_machine.this.id
   }
 }
 
 output "resource_names" {
   value = {
-    virtual_machine_mssqlwin1 = azurerm_windows_virtual_machine.this.name
+    sql_virtual_machine_mssqlwin1 = azapi_resource.sql_virtual_machine.name
+    virtual_machine_mssqlwin1     = azurerm_windows_virtual_machine.this.name
   }
 }
 

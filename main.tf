@@ -434,6 +434,7 @@ module "vm_mssql_win" {
   tags                            = local.tags
   vm_image_gallery_id             = var.vm_image_gallery_id
   vm_mssql_win_size               = var.vm_mssql_win_size
+  vm_mssql_win_sql_license_type   = var.vm_mssql_win_sql_license_type
   vm_mssql_win_zone               = var.vm_mssql_win_zone
 
   depends_on = [module.vnet_app[0].configure_azure_files_id] # Ensures that Azure Files is configured

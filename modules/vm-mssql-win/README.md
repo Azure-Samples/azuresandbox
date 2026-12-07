@@ -19,6 +19,7 @@ This configuration implements a SQL Server virtual machine. The VM is pre-config
 * Pre-configured [temporary disk(s)](https://learn.microsoft.com/en-us/azure/virtual-machines/managed-disks-overview#temporary-disk) to host SQL Server tempdb and system paging file.
 * Pre-configured SQL Server data and log disks on [Azure Premium SSD v2 managed disks](https://learn.microsoft.com/en-us/azure/virtual-machines/disks-deploy-premium-v2?tabs=azure-cli)
 * Pre-configured SQL Server instance for the above storage configurations.
+* Registered with the [SQL IaaS Agent extension](https://learn.microsoft.com/azure/azure-sql/virtual-machines/windows/sql-server-iaas-agent-extension-automate-management), so *mssqlwin1* appears in the Azure portal's SQL virtual machines view.
 
 Enabling this module also causes the *vnet-app* module to install SQL Server Management Studio (SSMS) on *jumpwin1*. SSMS is not uninstalled if this module is later disabled.
 
@@ -33,6 +34,8 @@ After patching, *mssqlwin1* joins the AD domain. The domain join extension doesn
 After deployment, *mssqlwin1* is patched by the sandbox's Azure Update Manager schedule, and Microsoft Update is enabled so other Microsoft products are patched too. See [Patching](../../README.md#patching). SQL Server updates are installed by the schedule through Microsoft Update.
 
 When the root module's `vm_image_gallery_id` is set, *mssqlwin1* uses the latest version of the `mssqlwin` custom image instead of a platform image. SQL Server configuration still runs at deployment time. See [Custom images](../../README.md#custom-images).
+
+Terraform registers *mssqlwin1* with the [SQL IaaS Agent extension](https://learn.microsoft.com/azure/azure-sql/virtual-machines/windows/sql-server-iaas-agent-extension-automate-management), which creates a SQL virtual machine resource for it in the Azure portal. From there you can view SQL Server instance details, manage the license type and edition, and turn on agent features such as [Microsoft Entra authentication](https://learn.microsoft.com/azure/azure-sql/virtual-machines/windows/configure-azure-ad-authentication-for-sql-vm), the [SQL best practices assessment](https://learn.microsoft.com/azure/azure-sql/virtual-machines/windows/sql-assessment-for-sql-vm), [automated backup](https://learn.microsoft.com/azure/azure-sql/virtual-machines/windows/automated-backup) and [Azure Key Vault integration](https://learn.microsoft.com/azure/azure-sql/virtual-machines/windows/azure-key-vault-integration-configure). None of these features are turned on by default. The agent runs in least privilege mode, so it gets only the SQL Server permissions each feature you turn on needs. The license type comes from the root module's `vm_mssql_win_sql_license_type` variable (`PAYG` by default). Registration uses the `azapi` provider instead of `azurerm_mssql_virtual_machine`, because the `azurerm` resource can't set least privilege mode and always sends SQL Server connectivity settings for the agent to apply, which this module already configures.
 
 After a stop/deallocate, the `Set-MssqlStartupConfiguration` startup task rebuilds the temp disk volume, and if that requires a restart it restarts the VM and exits without starting SQL Server. SQL Server is started by the task on the following boot.
 
@@ -138,6 +141,7 @@ vm_mssql_win_image_sku | `entdev-gen2` | The SKU of the virtual machine image us
 vm_mssql_win_image_version | `Latest` | The version of the virtual machine image used to create the SQL Server VM.
 vm_mssql_win_name | mssqlwin1 | The name of the SQL Server VM.
 vm_mssql_win_size | `Standard_D4ds_v6` | The size of the virtual machine. Defined by the root module's `vm_mssql_win_size` variable. Officially supported series are [Ddsv6](https://learn.microsoft.com/azure/virtual-machines/sizes/general-purpose/ddsv6-series) (general purpose) and [Edsv6](https://learn.microsoft.com/azure/virtual-machines/sizes/memory-optimized/edsv6-series) (memory optimized) — both Diskful series with local NVMe temp disks. All local NVMe temp disks are striped into a single `T:` volume via Windows [Storage Spaces](https://learn.microsoft.com/azure/azure-sql/virtual-machines/windows/storage-configuration?view=azuresql#disk-striping) (Simple resiliency, NumberOfColumns = N, 64 KB interleave) and used for tempdb. Storage Spaces is used uniformly for all temp-disk counts (including N=1) so that VM resize across SKUs with different temp-disk counts is handled by the same code path on the next boot.
+vm_mssql_win_sql_license_type | `PAYG` | The SQL Server license type used to register the VM with the SQL IaaS Agent extension: `PAYG`, `AHUB` (Azure Hybrid Benefit) or `DR`. Defined by the root module's `vm_mssql_win_sql_license_type` variable.
 vm_mssql_win_storage_account_type_data_disks | `PremiumV2_LRS` | The storage type to be used for the VM's data disks.
 vm_mssql_win_storage_account_type_os_disk | `Premium_LRS` | The storage type to be used for the VM's OS disk.
 vm_mssql_win_zone | 2 | The availability zone to to provision the VM. Defined by the root module's `vm_mssql_win_zone` variable.
@@ -148,6 +152,7 @@ This section lists the resources included in this module.
 
 Address | Name | Notes
 --- | --- | ---
+module.vm_mssql_win[0].azapi_resource.sql_virtual_machine | mssqlwin1 | Registers *mssqlwin1* with the SQL IaaS Agent extension (SQL virtual machine resource `Microsoft.SqlVirtualMachine/sqlVirtualMachines`) in Full mode with least privilege mode, automatic extension upgrades and the configured license type. Created after the Azure Monitor Agent and before the maintenance assignment.
 module.vm_mssql_win[0].azapi_resource_action.install_patches | | Installs Critical and Security updates on *mssqlwin1* (rebooting if required) within a 2-hour window, failing the apply if the patch run reports `Failed`, after the data disks are attached and the guest agent readiness wait, and before any run command or extension runs on it.
 module.vm_mssql_win[0].azapi_resource_action.restart_after_domain_join | | Restarts *mssqlwin1* synchronously after it joins the AD domain, so the reboot the join requires can't interrupt later configuration steps.
 module.vm_mssql_win[0].azurerm_maintenance_assignment_virtual_machine.this | | Assigns *mssqlwin1* to the sandbox maintenance configuration for scheduled patching. Created as the last step of the VM's deployment so scheduled installs and reboots can't interrupt configuration.

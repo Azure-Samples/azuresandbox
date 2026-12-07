@@ -271,6 +271,41 @@ resource "azurerm_monitor_data_collection_rule_association" "mssqlwin1_dce" {
 }
 #endregion
 
+#region sql-iaas-agent
+# Register mssqlwin1 with the SQL IaaS Agent extension, for platform images and custom images alike. A custom image
+# isn't registered automatically, and registration can't be baked into the image because the SQL virtual machine
+# resource belongs to the VM's resource ID. Registration creates the SQL virtual machine resource (portal view) and
+# installs SqlIaasExtension, so it runs after the other VM extensions to avoid concurrent extension operations.
+# * sqlManagement = "Full" installs the agent services, so agent features can be turned on later. Although the API
+#   reference marks sqlManagement as no longer used, without it the registration is lightweight (no agent) and the
+#   service ignores leastPrivilegeMode, leaving it "NotSet".
+# * leastPrivilegeMode = "Enabled" gives the agent's query service a custom SQL role per enabled feature instead of
+#   sysadmin, which self-installed SQL Server (including custom images) would otherwise get.
+# * No connectivity settings (serverConfigurationsManagementSettings), so SQL Server isn't reconfigured.
+# * No Automated Patching (autoPatchingSettings): it's retiring and conflicts with Update Manager, which patches this
+#   VM. See https://learn.microsoft.com/azure/azure-sql/virtual-machines/azure-update-manager-sql-vm
+# * sqlImageSku (edition) is detected by the agent.
+# See https://learn.microsoft.com/azure/azure-sql/virtual-machines/windows/sql-server-iaas-agent-extension-automate-management#permission-models
+resource "azapi_resource" "sql_virtual_machine" {
+  type      = "Microsoft.SqlVirtualMachine/sqlVirtualMachines@2023-10-01"
+  name      = azurerm_windows_virtual_machine.this.name # Must match the VM name
+  parent_id = "/subscriptions/${data.azurerm_client_config.current.subscription_id}/resourceGroups/${var.resource_group_name}"
+  location  = var.location
+
+  body = {
+    properties = {
+      virtualMachineResourceId = azurerm_windows_virtual_machine.this.id
+      sqlServerLicenseType     = var.vm_mssql_win_sql_license_type
+      sqlManagement            = "Full"
+      leastPrivilegeMode       = "Enabled"
+      enableAutomaticUpgrade   = true
+    }
+  }
+
+  depends_on = [azurerm_virtual_machine_extension.ama]
+}
+#endregion
+
 #region patching
 # Assigned last, so scheduled installs and reboots can't interrupt deploy-time configuration.
 resource "azurerm_maintenance_assignment_virtual_machine" "this" {
@@ -279,6 +314,7 @@ resource "azurerm_maintenance_assignment_virtual_machine" "this" {
   virtual_machine_id           = azurerm_windows_virtual_machine.this.id
 
   depends_on = [
+    azapi_resource.sql_virtual_machine,
     azurerm_monitor_data_collection_rule_association.mssqlwin1_dce,
     azurerm_monitor_data_collection_rule_association.mssqlwin1_dcr,
     azurerm_virtual_machine_run_command.configure_firewall_rules,
