@@ -69,6 +69,16 @@ variable "data_collection_rule_windows_id" {
   }
 }
 
+variable "graph_reader_identity_id" {
+  type        = string
+  description = "The resource ID of the shared user-assigned managed identity with Microsoft Graph read access (User.Read.All, GroupMember.Read.All, Application.Read.All). Attached to mssqlwin1 and used by SQL Server for Microsoft Entra authentication."
+
+  validation {
+    condition     = can(regex("(?i)^/subscriptions/[0-9a-f-]+/resourceGroups/[^/]+/providers/Microsoft\\.ManagedIdentity/userAssignedIdentities/[^/]+$", var.graph_reader_identity_id))
+    error_message = "Must be a user-assigned managed identity resource ID."
+  }
+}
+
 variable "key_vault_id" {
   type        = string
   description = "The existing key vault where secrets are stored"
@@ -116,6 +126,31 @@ variable "resource_group_name" {
   validation {
     condition     = can(regex("^[a-zA-Z0-9._()-]{1,90}$", var.resource_group_name))
     error_message = "Must conform to Azure resource group naming requirements: it can only contain alphanumeric characters, periods (.), underscores (_), parentheses (()), and hyphens (-), and must be between 1 and 90 characters long."
+  }
+}
+
+variable "sql_admin_login_name" {
+  type        = string
+  description = "The display name of the Entra ID group to be created as a Microsoft Entra login on mssqlwin1 and added to the sysadmin role."
+
+  validation {
+    condition     = length(var.sql_admin_login_name) > 0 && length(var.sql_admin_login_name) <= 128
+    error_message = "Must be a non-empty string with a maximum length of 128 characters (the SQL Server login name limit)."
+  }
+
+  validation {
+    condition     = !strcontains(var.sql_admin_login_name, "]") && !strcontains(var.sql_admin_login_name, "'")
+    error_message = "Must not contain ']' or a single quote, because it's used as a SQL Server identifier."
+  }
+}
+
+variable "sql_admin_object_id" {
+  type        = string
+  description = "The object ID of the Entra ID group to be created as a Microsoft Entra login on mssqlwin1 and added to the sysadmin role."
+
+  validation {
+    condition     = can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.sql_admin_object_id))
+    error_message = "Must be a valid GUID in the format 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx'."
   }
 }
 

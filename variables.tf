@@ -170,7 +170,7 @@ variable "graph_reader_identity_id" {
 
   # Keep the module list in sync with local.enable_graph_reader_identity.
   validation {
-    condition     = var.auth_mode == "azure_cli" || !(var.enable_module_mssql || var.enable_module_mysql) || var.graph_reader_identity_id != null
+    condition     = var.auth_mode == "azure_cli" || !(var.enable_module_mssql || var.enable_module_mysql || var.enable_module_vm_mssql_win) || var.graph_reader_identity_id != null
     error_message = "graph_reader_identity_id must be set when auth_mode isn't azure_cli and a module that uses the graph reader identity is enabled. See 'Graph Reader Identity' in the root README for the modules that use it and how the entra administrator creates and grants it."
   }
 }

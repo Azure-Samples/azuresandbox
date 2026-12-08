@@ -1,7 +1,8 @@
 # First boot Azure VM extension orchestrator script for SQL Server 2025 / Windows Server 2025 Azure Virtual Machine configuration.
 # Installs Azure PowerShell in order to connect to KeyVault to retrieve secrets using managed identity.
 # Executes Set-MssqlConfiguration.ps1 on first boot as a scheduled task.
-# Reboots the computer to use new page file settings.
+# Doesn't reboot the computer. The new page file settings need a reboot, which Terraform performs synchronously after
+# this extension succeeds (restart_after_sql_configuration), so it can't interrupt later extensions.
 
 # This script has only been tested under the following conditions:
 # - Windows Server 2025 using PowerShell 5.x for Windows
@@ -34,7 +35,6 @@ param (
 
 #region constants
 $TaskName = 'Set-MssqlConfiguration'
-$RebootTaskName = 'Set-MssqlConfiguration-Reboot'
 $MaxTaskAttempts = 10
 $SCHED_S_TASK_RUNNING = 0x00041301
 #endregion
@@ -233,37 +233,6 @@ try {
 catch {
     Exit-WithError $_
 }
-
-# Register one-time reboot task to run one minute from now.
-# This task only runs 'Restart-Computer -Force' (a purely local operation), so it runs as
-# 'NT AUTHORITY\SYSTEM' rather than the domain admin. That avoids storing a domain password
-# in the task and avoids any dependence on a domain logon succeeding.
-$rebootTaskRunAt = (Get-Date).AddMinutes(1)
-Write-ScriptLog "Registering one-time reboot scheduled task '$RebootTaskName' to run at '$rebootTaskRunAt' as 'NT AUTHORITY\SYSTEM'..."
-
-$rebootTaskAction = New-ScheduledTaskAction `
-    -Execute 'powershell.exe' `
-    -Argument '-ExecutionPolicy Unrestricted -Command "Restart-Computer -Force"'
-
-$rebootTaskTrigger = New-ScheduledTaskTrigger -Once -At $rebootTaskRunAt
-
-$rebootTaskPrincipal = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\SYSTEM' -LogonType ServiceAccount -RunLevel 'Highest'
-
-try {
-    Register-ScheduledTask `
-        -Force `
-        -Principal $rebootTaskPrincipal `
-        -TaskName $RebootTaskName `
-        -Action $rebootTaskAction `
-        -Trigger $rebootTaskTrigger `
-        -Description "Force reboot after SQL configuration completes." `
-        -ErrorAction Stop
-}
-catch {
-    Exit-WithError $_
-}
-
-Write-ScriptLog "One-time reboot scheduled task '$RebootTaskName' created successfully. Exiting without waiting for execution..."
 
 Write-ScriptLog "'$PSCommandPath' exiting normally..."
 Exit 0
