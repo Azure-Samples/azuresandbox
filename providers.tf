@@ -41,13 +41,15 @@ provider "azurerm" {
 
   # The "extended" set does not include the resource providers required by some
   # optional modules. 'Microsoft.DesktopVirtualization' (avd) is only included in
-  # the "all" set, and 'Microsoft.App' (petstore) is not included in any built-in
-  # set, so both are registered explicitly here. Registering them additively is
-  # preferred over using "all", which would still omit 'Microsoft.App' while
-  # registering namespaces this configuration never uses.
+  # the "all" set, and 'Microsoft.App' (petstore) and 'Microsoft.SqlVirtualMachine'
+  # (vm_mssql_win) are not included in any built-in set, so they are registered
+  # explicitly here. Registering them additively is preferred over using "all",
+  # which would still omit them while registering namespaces this configuration
+  # never uses.
   resource_providers_to_register = [
-    "Microsoft.App",                  # Container Apps, used by the petstore module
-    "Microsoft.DesktopVirtualization" # Azure Virtual Desktop, used by the avd module
+    "Microsoft.App",                   # Container Apps, used by the petstore module
+    "Microsoft.DesktopVirtualization", # Azure Virtual Desktop, used by the avd module
+    "Microsoft.SqlVirtualMachine"      # SQL IaaS Agent extension registration, used by the vm_mssql_win module
   ]
 
   storage_use_azuread = true

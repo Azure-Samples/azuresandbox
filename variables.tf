@@ -170,7 +170,7 @@ variable "graph_reader_identity_id" {
 
   # Keep the module list in sync with local.enable_graph_reader_identity.
   validation {
-    condition     = var.auth_mode == "azure_cli" || !(var.enable_module_mssql || var.enable_module_mysql) || var.graph_reader_identity_id != null
+    condition     = var.auth_mode == "azure_cli" || !(var.enable_module_mssql || var.enable_module_mysql || var.enable_module_vm_mssql_win) || var.graph_reader_identity_id != null
     error_message = "graph_reader_identity_id must be set when auth_mode isn't azure_cli and a module that uses the graph reader identity is enabled. See 'Graph Reader Identity' in the root README for the modules that use it and how the entra administrator creates and grants it."
   }
 }
@@ -355,6 +355,17 @@ variable "vm_mssql_win_size" {
   validation {
     condition     = can(regex("^Standard_(D|E)[0-9]+ds_v6$", var.vm_mssql_win_size))
     error_message = "The 'vm_mssql_win_size' must be a Ddsv6 or Edsv6 Diskful size matching the pattern 'Standard_(D|E)<vCPU>ds_v6' (e.g. 'Standard_D4ds_v6', 'Standard_D8ds_v6', 'Standard_E4ds_v6', 'Standard_E16ds_v6'). Other Azure VM sizes are not currently supported by this module."
+  }
+}
+
+variable "vm_mssql_win_sql_license_type" {
+  type        = string
+  description = "The SQL Server license type used to register 'mssqlwin1' with the SQL IaaS Agent extension: 'PAYG' (pay-as-you-go), 'AHUB' (Azure Hybrid Benefit) or 'DR' (free disaster recovery replica). The default SQL Server Developer edition image has no SQL Server license charge."
+  default     = "PAYG"
+
+  validation {
+    condition     = contains(["PAYG", "AHUB", "DR"], var.vm_mssql_win_sql_license_type)
+    error_message = "The 'vm_mssql_win_sql_license_type' must be one of 'PAYG', 'AHUB' or 'DR'."
   }
 }
 

@@ -882,6 +882,17 @@ catch {
     Exit-WithError "Azure credentials are expired or lack access to resource group '$resourceGroupName'. Run 'Connect-AzAccount' to re-authenticate. Exception: $_"
 }
 
+# Client ID of the sqladmin user-assigned identity (attached to jumpwin1), for the Microsoft Entra check in the mssqlwin1 SQL integration test
+$sqlAdminUamiClientId = $null
+if ($resourceNames['sql_admin_identity']) {
+    try {
+        $sqlAdminUamiClientId = (Get-AzResource -ResourceGroupName $resourceGroupName -ResourceType 'Microsoft.ManagedIdentity/userAssignedIdentities' -Name $resourceNames['sql_admin_identity'] -ExpandProperties -ErrorAction Stop).Properties.clientId
+    }
+    catch {
+        Write-Log "[WARNING] Could not read the client ID of user-assigned identity '$($resourceNames['sql_admin_identity'])': $_"
+    }
+}
+
 # Map main.tf module names to test configuration keys
 $moduleToVmKey = @{
     'vnet_shared'      = 'virtual_machine_adds1'
@@ -973,7 +984,8 @@ $testConfigs = [ordered]@{
         ScriptPath = Join-Path $repoRoot 'modules' 'vm-mssql-win' 'scripts' 'Test-VmMssqlWin.ps1'
         CommandId  = 'RunPowerShellScript'
         Parameters = @{
-            KeyVaultName = $resourceNames['key_vault']
+            KeyVaultName      = $resourceNames['key_vault']
+            SqlAdminLoginName = $resourceNames['sql_admins_group']
         }
         StopDeallocateBeforeTest = $true
     }
@@ -1213,6 +1225,16 @@ foreach ($configKey in $testConfigs.Keys) {
 # Integration tests - run when testing all modules or when -Module -Integration is specified
 $runIntegration = (-not $Module) -or ($Module -and $Integration)
 if ($runIntegration) {
+    # Omitted when unknown, so the script reports the Microsoft Entra check as failed instead of the run command
+    # receiving an empty argument
+    $sqlConnectivityParameters = @{
+        KeyVaultName = $resourceNames['key_vault']
+        TargetVmName = $resourceNames['virtual_machine_mssqlwin1']
+    }
+    if ($sqlAdminUamiClientId) {
+        $sqlConnectivityParameters['SqlAdminUamiClientId'] = $sqlAdminUamiClientId
+    }
+
     $integrationTests = @(
         @{
             Name        = 'SSH: jumpwin1 -> jumplinux1'
@@ -1231,10 +1253,7 @@ if ($runIntegration) {
             RunOnVM     = 'virtual_machine_jumpwin1'
             ScriptPath  = Join-Path $repoRoot 'scripts' 'Test-Integration-SqlConnectivity.ps1'
             CommandId   = 'RunPowerShellScript'
-            Parameters  = @{
-                KeyVaultName = $resourceNames['key_vault']
-                TargetVmName = $resourceNames['virtual_machine_mssqlwin1']
-            }
+            Parameters  = $sqlConnectivityParameters
         }
         @{
             Name         = 'Azure SQL: jumpwin1 -> testdb'

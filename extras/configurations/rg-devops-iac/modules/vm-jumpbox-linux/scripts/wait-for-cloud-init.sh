@@ -109,7 +109,7 @@ package_progress() {
   load_packages
   for pkg in "${packages[@]}"; do
     # shellcheck disable=SC2016 # ${Status} is a dpkg-query format field, not a shell expansion
-    if dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed'; then
+    if grep -q 'install ok installed' <<<"$(dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null)"; then
       installed=$((installed + 1))
     fi
   done

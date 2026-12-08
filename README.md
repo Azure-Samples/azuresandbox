@@ -550,6 +550,7 @@ vm_avd_size | `Standard_D4s_v6` | VM size for AVD session hosts `sessionhost1` a
 vm_image_gallery_id | `null` | Resource ID of an Azure Compute Gallery with custom images, in the sandbox subscription and region. `null` uses platform images. See [Custom images](#custom-images).
 vm_jumpbox_size | `Standard_D2ls_v6` | VM size for `jumpwin1`, `jumplinux1` and `adds1`, plus `jumpwin2` and `adds2` with vnet-onprem. Must be a v6 D-series size (`Standard_D<vCPU>[a][l][d]s_v6`), which supports Trusted Launch, the NVMe disk controller and Accelerated Networking.
 vm_mssql_win_size | `Standard_D4ds_v6` | VM size for `mssqlwin1`. Must be a Ddsv6 or Edsv6 size with at least 4 vCPUs.
+vm_mssql_win_sql_license_type | `PAYG` | SQL Server license type for the SQL IaaS Agent extension registration of `mssqlwin1`: `PAYG`, `AHUB` (Azure Hybrid Benefit) or `DR`.
 vm_mssql_win_zone | `2` | Availability zone for `mssqlwin1`, required by its Premium SSD v2 disks.
 
 ### Root Module Resources
@@ -564,10 +565,10 @@ azapi_update_resource.key_vault_disable_public_access | kv&#8209;sand&#8209;dev 
 azapi_update_resource.log_analytics_disable_public_ingestion | log&#8209;sand&#8209;dev&#8209;xxxx | Disables public ingestion and query on the Log Analytics workspace.
 azapi_update_resource.storage_disable_public_access[0] | stsanddevxxxxxxxx | Disables public network access on the storage account.
 azuread_app_role_assignment.graph_reader["\<permission\>"] | | Grants the graph reader identity the Microsoft Graph application permissions `Application.Read.All`, `GroupMember.Read.All` and `User.Read.All`. Created only when Terraform creates the graph reader identity.
-azuread_group.sql_admins[0] | grp&#8209;sql&#8209;admins&#8209;sand&#8209;dev&#8209;xxxxxxxx | Entra ID group used as the Entra administrator for Azure SQL Database and Azure Database for MySQL. Created when the *mssql* or *mysql* module is enabled. Members are the operator and the SQL admin user-assigned identity.
+azuread_group.sql_admins[0] | grp&#8209;sql&#8209;admins&#8209;sand&#8209;dev&#8209;xxxxxxxx | Entra ID group used as the Entra administrator for Azure SQL Database and Azure Database for MySQL, and as a sysadmin login on mssqlwin1. Created when the *mssql*, *mysql* or *vm_mssql_win* module is enabled. Members are the operator and the SQL admin user-assigned identity.
 azurerm_resource_group.this | rg&#8209;sand&#8209;dev&#8209;xxxxxxxx | Resource group for the sandbox environment.
 azurerm_user_assigned_identity.graph_reader[0] | id&#8209;sand&#8209;dev&#8209;graph&#8209;reader | [Graph reader identity](#graph-reader-identity), attached to the resources of the modules that use it. Created only with `auth_mode = "azure_cli"` when a module that uses it is enabled and `graph_reader_identity_id` isn't set.
-azurerm_user_assigned_identity.sql_admin[0] | id&#8209;sand&#8209;dev&#8209;sqladmin | SQL admin user-assigned identity, attached to jumpwin1 and used by the CreateMssqlDbUser and CreateMysqlDbUser run commands. Created when the *mssql* or *mysql* module is enabled.
+azurerm_user_assigned_identity.sql_admin[0] | id&#8209;sand&#8209;dev&#8209;sqladmin | SQL admin user-assigned identity, attached to jumpwin1 and used by the CreateMssqlDbUser and CreateMysqlDbUser run commands and the Microsoft Entra check in the mssqlwin1 SQL integration test. Created when the *mssql*, *mysql* or *vm_mssql_win* module is enabled.
 azurerm_virtual_machine_run_command.create_mssql_db_user[0] | vmx&#8209;sand&#8209;dev&#8209;jumpwin1&#8209;CreateMssqlDbUser | Signs in to Azure SQL Database as the SQL admin user-assigned identity and adds jumpwin1's system-assigned identity as `db_datareader` on the sandbox database.
 azurerm_virtual_machine_run_command.create_mysql_db_user[0] | vmx&#8209;sand&#8209;dev&#8209;jumpwin1&#8209;CreateMysqlDbUser | Signs in to Azure Database for MySQL as the SQL admin user-assigned identity and adds jumpwin1's system-assigned identity as an Entra user with `SELECT` on the sandbox database.
 terraform_data.ampls_access_barrier | | Waits for all enabled modules' Azure Monitor operations before AMPLS, Log Analytics and Application Insights are made private.
@@ -786,6 +787,7 @@ Module | Attached to | Used for
 --- | --- | ---
 [mssql](./modules/mssql/) | Azure SQL logical server, as its primary identity | `CREATE USER ... FROM EXTERNAL PROVIDER`. See [User-assigned managed identity in Microsoft Entra ID for Azure SQL](https://learn.microsoft.com/azure/azure-sql/database/authentication-azure-ad-user-assigned-managed-identity).
 [mysql](./modules/mysql/) | Azure Database for MySQL flexible server | `CREATE AADUSER`. See [Microsoft Entra authentication for Azure Database for MySQL - Flexible Server](https://learn.microsoft.com/azure/mysql/flexible-server/concepts-azure-ad-authentication).
+[vm-mssql-win](./modules/vm-mssql-win/) | mssqlwin1, as a user-assigned identity alongside its system-assigned identity | Microsoft Entra authentication for SQL Server, including `CREATE LOGIN ... FROM EXTERNAL PROVIDER`. See [Enable Microsoft Entra authentication for SQL Server on Azure VMs](https://learn.microsoft.com/azure/azure-sql/virtual-machines/windows/configure-azure-ad-authentication-for-sql-vm).
 
 The identity follows the principles of role separation and least privilege:
 

@@ -42,6 +42,10 @@ output "resource_names" {
     {
       resource_group = azurerm_resource_group.this.name
     },
+    local.enable_sql_admins ? {
+      sql_admin_identity = azurerm_user_assigned_identity.sql_admin[0].name
+      sql_admins_group   = azuread_group.sql_admins[0].display_name
+    } : {},
     module.vnet_shared.resource_names,
     length(module.vnet_app) > 0 ? module.vnet_app[0].resource_names : {},
     length(module.vm_jumpbox_linux) > 0 ? module.vm_jumpbox_linux[0].resource_names : {},

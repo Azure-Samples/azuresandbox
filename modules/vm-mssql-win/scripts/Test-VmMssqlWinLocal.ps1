@@ -41,6 +41,11 @@ function Write-TestResult {
 # AutomaticByPlatform with Customer Managed Schedules (bypass platform safety checks) and is assigned to the
 # sandbox's Azure Update Manager maintenance configuration (owned by vnet-shared). With the bypass flag on, an
 # unassigned VM is never patched by Azure, so the assignment is checked too.
+#
+# SQL IaaS Agent: mssqlwin1 is registered with the SQL IaaS Agent extension at deploy time (platform image and custom
+# image), which creates a SQL virtual machine resource with the same name as the VM. It's registered in Full mode with
+# least privilege mode, which the service applies only in Full mode. Microsoft Entra authentication is enabled on it with
+# the graph reader identity, a user-assigned identity attached to the VM.
 $WarningPreference = 'SilentlyContinue'
 $ProgressPreference = 'SilentlyContinue'
 
@@ -177,6 +182,100 @@ try {
 }
 catch {
     Write-TestResult $moduleName 'FAIL' "Failed to verify baseline settings for VM '$VmName'" -SanitizedMessage 'Failed to verify VM baseline settings'
+    Write-TestResult $moduleName 'FAIL' "Exception: $_" -SanitizedMessage 'Exception: <value>'
+    $failed++
+}
+
+# Test 4: The VM is registered with the SQL IaaS Agent extension: a SQL virtual machine resource with the VM's name
+# exists, is linked to the VM, provisioned successfully and is in Full mode with least privilege mode.
+$sqlVmProperties = $null
+try {
+    if (-not $vm) {
+        throw "VM '$VmName' wasn't found"
+    }
+
+    $sqlVmId = $vm.ResourceId -replace '/providers/Microsoft\.Compute/virtualMachines/', '/providers/Microsoft.SqlVirtualMachine/sqlVirtualMachines/'
+    # serverConfigurationsManagementSettings (checked in Test 5) is only returned with $expand=*.
+    $response = Invoke-AzRestMethod -Method GET -Path "$($sqlVmId)?api-version=2023-10-01&`$expand=*" -ErrorAction Stop
+    if ($response.StatusCode -ne 200) {
+        throw "GET SQL virtual machine returned HTTP $($response.StatusCode)"
+    }
+
+    $sqlVmProperties = ($response.Content | ConvertFrom-Json).properties
+
+    $registrationIssues = @()
+    if ($sqlVmProperties.provisioningState -ne 'Succeeded') {
+        $registrationIssues += "provisioningState is '$($sqlVmProperties.provisioningState)', expected 'Succeeded'"
+    }
+    if ($sqlVmProperties.virtualMachineResourceId -ne $vm.ResourceId) {
+        $registrationIssues += "virtualMachineResourceId is '$($sqlVmProperties.virtualMachineResourceId)', expected '$($vm.ResourceId)'"
+    }
+    if ($sqlVmProperties.sqlManagement -ne 'Full') {
+        $registrationIssues += "sqlManagement is '$($sqlVmProperties.sqlManagement)', expected 'Full'"
+    }
+    if ($sqlVmProperties.leastPrivilegeMode -ne 'Enabled') {
+        $registrationIssues += "leastPrivilegeMode is '$($sqlVmProperties.leastPrivilegeMode)', expected 'Enabled'"
+    }
+
+    if ($registrationIssues.Count -eq 0) {
+        Write-TestResult $moduleName 'PASS' "VM '$VmName' is registered with the SQL IaaS Agent extension (license type '$($sqlVmProperties.sqlServerLicenseType)', Full mode, least privilege mode)" -SanitizedMessage 'VM is registered with the SQL IaaS Agent extension (Full mode, least privilege mode)'
+        $passed++
+    }
+    else {
+        Write-TestResult $moduleName 'FAIL' ("VM '$VmName' SQL IaaS Agent registration: " + ($registrationIssues -join '; ')) -SanitizedMessage 'SQL IaaS Agent registration: <value>'
+        $failed++
+    }
+}
+catch {
+    Write-TestResult $moduleName 'FAIL' "Failed to verify SQL IaaS Agent registration for VM '$VmName'" -SanitizedMessage 'Failed to verify the SQL IaaS Agent registration'
+    Write-TestResult $moduleName 'FAIL' "Exception: $_" -SanitizedMessage 'Exception: <value>'
+    $failed++
+}
+
+# Test 5: Microsoft Entra authentication is enabled on the SQL virtual machine with a user-assigned identity (the graph
+# reader identity) that's attached to the VM, alongside the system-assigned identity used for Key Vault and storage.
+try {
+    if (-not $vm) {
+        throw "VM '$VmName' wasn't found"
+    }
+    if (-not $sqlVmProperties) {
+        throw "SQL virtual machine '$VmName' wasn't found"
+    }
+
+    $response = Invoke-AzRestMethod -Method GET -Path "$($vm.ResourceId)?api-version=2024-07-01" -ErrorAction Stop
+    if ($response.StatusCode -ne 200) {
+        throw "GET virtual machine returned HTTP $($response.StatusCode)"
+    }
+
+    $vmIdentity = ($response.Content | ConvertFrom-Json).identity
+    $userAssignedClientIds = @()
+    if ($vmIdentity.userAssignedIdentities) {
+        $userAssignedClientIds = @($vmIdentity.userAssignedIdentities.PSObject.Properties | ForEach-Object { $_.Value.clientId })
+    }
+    $entraClientId = $sqlVmProperties.serverConfigurationsManagementSettings.azureAdAuthenticationSettings.clientId
+
+    $entraIssues = @()
+    if ($vmIdentity.type -ne 'SystemAssigned, UserAssigned') {
+        $entraIssues += "VM identity type is '$($vmIdentity.type)', expected 'SystemAssigned, UserAssigned'"
+    }
+    if ([string]::IsNullOrEmpty($entraClientId)) {
+        $entraIssues += 'azureAdAuthenticationSettings.clientId is empty, expected the client ID of the graph reader identity'
+    }
+    elseif ($userAssignedClientIds -notcontains $entraClientId) {
+        $entraIssues += "azureAdAuthenticationSettings.clientId '$entraClientId' doesn't match a user-assigned identity attached to the VM"
+    }
+
+    if ($entraIssues.Count -eq 0) {
+        Write-TestResult $moduleName 'PASS' "SQL virtual machine '$VmName' has Microsoft Entra authentication enabled with attached user-assigned identity '$entraClientId'" -SanitizedMessage 'SQL virtual machine has Microsoft Entra authentication enabled with an attached user-assigned identity'
+        $passed++
+    }
+    else {
+        Write-TestResult $moduleName 'FAIL' ("SQL virtual machine '$VmName' Microsoft Entra authentication: " + ($entraIssues -join '; ')) -SanitizedMessage 'Microsoft Entra authentication: <value>'
+        $failed++
+    }
+}
+catch {
+    Write-TestResult $moduleName 'FAIL' "Failed to verify Microsoft Entra authentication for SQL virtual machine '$VmName'" -SanitizedMessage 'Failed to verify Microsoft Entra authentication'
     Write-TestResult $moduleName 'FAIL' "Exception: $_" -SanitizedMessage 'Exception: <value>'
     $failed++
 }

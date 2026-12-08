@@ -36,8 +36,12 @@ resource "azurerm_windows_virtual_machine" "this" {
     }
   }
 
+  # The system-assigned identity is the default for unqualified IMDS token requests, so it stays the identity for Key
+  # Vault and storage access (Connect-AzAccount -Identity, the CSE's managedIdentity = {}). The graph reader identity is
+  # used only by SQL Server, for Microsoft Entra authentication (see sql_virtual_machine_entra_authentication).
   identity {
-    type = "SystemAssigned"
+    type         = "SystemAssigned, UserAssigned"
+    identity_ids = [var.graph_reader_identity_id]
   }
 }
 
@@ -238,6 +242,27 @@ resource "azurerm_virtual_machine_extension" "configure_sql_server" {
     managedIdentity  = {}
   })
 }
+
+# The new page file settings need a reboot. The extension can't reboot the VM itself without failing, and a reboot it
+# schedules can interrupt the extensions that follow (the SQL IaaS Agent registration failed this way). Instead,
+# restart synchronously and wait for the guest agent, WMI and the SQL Server startup task to settle, as after the
+# domain join (#1024).
+resource "azapi_resource_action" "restart_after_sql_configuration" {
+  type        = "Microsoft.Compute/virtualMachines@2025-04-01"
+  resource_id = azurerm_windows_virtual_machine.this.id
+  action      = "restart"
+  method      = "POST"
+  depends_on  = [azurerm_virtual_machine_extension.configure_sql_server]
+
+  timeouts {
+    create = "30m"
+  }
+}
+
+resource "time_sleep" "wait_for_sql_configuration_restart" {
+  create_duration = "2m"
+  depends_on      = [azapi_resource_action.restart_after_sql_configuration]
+}
 #endregion
 
 #region azure-monitor-agent
@@ -252,7 +277,7 @@ resource "azurerm_virtual_machine_extension" "ama" {
 
   # Install AMA after domain join and configuration extensions to avoid extension sequencing
   # conflicts (see AMPLS_IMPLEMENTATION_PLAN.md Section 10, risk table).
-  depends_on = [azurerm_virtual_machine_extension.configure_sql_server]
+  depends_on = [time_sleep.wait_for_sql_configuration_restart]
 }
 
 resource "azurerm_monitor_data_collection_rule_association" "mssqlwin1_dcr" {
@@ -271,6 +296,95 @@ resource "azurerm_monitor_data_collection_rule_association" "mssqlwin1_dce" {
 }
 #endregion
 
+#region sql-iaas-agent
+# Register mssqlwin1 with the SQL IaaS Agent extension, for platform images and custom images alike. A custom image
+# isn't registered automatically, and registration can't be baked into the image because the SQL virtual machine
+# resource belongs to the VM's resource ID. Registration creates the SQL virtual machine resource (portal view) and
+# installs SqlIaasExtension, so it runs after the other VM extensions to avoid concurrent extension operations.
+# * sqlManagement = "Full" installs the agent services, so agent features can be turned on later. Although the API
+#   reference marks sqlManagement as no longer used, without it the registration is lightweight (no agent) and the
+#   service ignores leastPrivilegeMode, leaving it "NotSet".
+# * leastPrivilegeMode = "Enabled" gives the agent's query service a custom SQL role per enabled feature instead of
+#   sysadmin, which self-installed SQL Server (including custom images) would otherwise get.
+# * No other connectivity settings (serverConfigurationsManagementSettings), so SQL Server isn't reconfigured.
+#   Microsoft Entra authentication is enabled separately, by sql_virtual_machine_entra_authentication.
+# * No Automated Patching (autoPatchingSettings): it's retiring and conflicts with Update Manager, which patches this
+#   VM. See https://learn.microsoft.com/azure/azure-sql/virtual-machines/azure-update-manager-sql-vm
+# * sqlImageSku (edition) is detected by the agent.
+# See https://learn.microsoft.com/azure/azure-sql/virtual-machines/windows/sql-server-iaas-agent-extension-automate-management#permission-models
+resource "azapi_resource" "sql_virtual_machine" {
+  type      = "Microsoft.SqlVirtualMachine/sqlVirtualMachines@2023-10-01"
+  name      = azurerm_windows_virtual_machine.this.name # Must match the VM name
+  parent_id = "/subscriptions/${data.azurerm_client_config.current.subscription_id}/resourceGroups/${var.resource_group_name}"
+  location  = var.location
+
+  body = {
+    properties = {
+      virtualMachineResourceId = azurerm_windows_virtual_machine.this.id
+      sqlServerLicenseType     = var.vm_mssql_win_sql_license_type
+      sqlManagement            = "Full"
+      leastPrivilegeMode       = "Enabled"
+      enableAutomaticUpgrade   = true
+    }
+  }
+
+  depends_on = [azurerm_virtual_machine_extension.ama]
+}
+
+# Enable Microsoft Entra authentication on the registered instance, like 'az sql vm enable-azure-ad-auth'. SQL Server uses
+# the graph reader identity, attached to the VM, to look up Microsoft Entra principals in Microsoft Graph; the service
+# validates its permissions. With least privilege mode, the agent gets a role for this feature only.
+# Microsoft Entra authentication can't be disabled once enabled: removing it requires re-provisioning mssqlwin1.
+# See https://learn.microsoft.com/azure/azure-sql/virtual-machines/windows/configure-azure-ad-authentication-for-sql-vm
+resource "azapi_update_resource" "sql_virtual_machine_entra_authentication" {
+  type        = "Microsoft.SqlVirtualMachine/sqlVirtualMachines@2023-10-01"
+  resource_id = azapi_resource.sql_virtual_machine.id
+
+  body = {
+    properties = {
+      serverConfigurationsManagementSettings = {
+        azureAdAuthenticationSettings = {
+          clientId = data.azurerm_user_assigned_identity.graph_reader.client_id
+        }
+      }
+    }
+  }
+
+  timeouts {
+    create = "30m"
+    update = "30m"
+  }
+}
+
+# Create the SQL admins Entra group as a sysadmin login. CREATE LOGIN ... FROM EXTERNAL PROVIDER works only after
+# Microsoft Entra authentication is enabled, so this runs after it, unlike configure_sql_login.
+resource "azurerm_virtual_machine_run_command" "configure_sql_entra_login" {
+  name               = "ConfigureSqlEntraLogin"
+  location           = var.location
+  virtual_machine_id = azurerm_windows_virtual_machine.this.id
+  depends_on         = [azapi_update_resource.sql_virtual_machine_entra_authentication]
+
+  source {
+    script = file("${path.module}/scripts/Configure-SqlEntraLogin.ps1")
+  }
+
+  parameter {
+    name  = "EntraLoginName"
+    value = var.sql_admin_login_name
+  }
+
+  parameter {
+    name  = "EntraLoginObjectId"
+    value = var.sql_admin_object_id
+  }
+
+  timeouts {
+    create = "30m"
+    update = "30m"
+  }
+}
+#endregion
+
 #region patching
 # Assigned last, so scheduled installs and reboots can't interrupt deploy-time configuration.
 resource "azurerm_maintenance_assignment_virtual_machine" "this" {
@@ -279,9 +393,11 @@ resource "azurerm_maintenance_assignment_virtual_machine" "this" {
   virtual_machine_id           = azurerm_windows_virtual_machine.this.id
 
   depends_on = [
+    azapi_resource.sql_virtual_machine,
     azurerm_monitor_data_collection_rule_association.mssqlwin1_dce,
     azurerm_monitor_data_collection_rule_association.mssqlwin1_dcr,
     azurerm_virtual_machine_run_command.configure_firewall_rules,
+    azurerm_virtual_machine_run_command.configure_sql_entra_login,
   ]
 }
 #endregion

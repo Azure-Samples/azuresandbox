@@ -168,10 +168,10 @@ resource "azurerm_virtual_machine_run_command" "create_mysql_db_user" {
   ]
 }
 
-# Dedicated SQL admin identity, attached to jumpwin1 and used only by create_mssql_db_user and
-# create_mysql_db_user. It is created and destroyed with the mssql and mysql modules, like
-# sql_admins, so each re-enable gets a new identity with no cached tokens carrying a stale
-# groups claim (#772).
+# Dedicated SQL admin identity, attached to jumpwin1 and used only by create_mssql_db_user,
+# create_mysql_db_user and the mssqlwin1 Entra integration test. It is created and destroyed with the
+# mssql, mysql and vm_mssql_win modules, like sql_admins, so each re-enable gets a new identity with no
+# cached tokens carrying a stale groups claim (#772).
 resource "azurerm_user_assigned_identity" "sql_admin" {
   count               = local.enable_sql_admins ? 1 : 0
   name                = "${module.naming.names["user_assigned_identity"].name}-sqladmin"
@@ -421,11 +421,14 @@ module "vm_mssql_win" {
   admin_username_secret           = module.vnet_shared.admin_username_secret
   data_collection_endpoint_id     = module.vnet_shared.resource_ids["data_collection_endpoint"]
   data_collection_rule_windows_id = module.vnet_shared.resource_ids["data_collection_rule_windows"]
+  graph_reader_identity_id        = local.graph_reader_identity_id
   key_vault_id                    = module.vnet_shared.resource_ids["key_vault"]
   key_vault_name                  = module.vnet_shared.resource_names["key_vault"]
   location                        = azurerm_resource_group.this.location
   maintenance_configuration_id    = module.vnet_shared.resource_ids["maintenance_configuration"]
   resource_group_name             = azurerm_resource_group.this.name
+  sql_admin_login_name            = azuread_group.sql_admins[0].display_name
+  sql_admin_object_id             = azuread_group.sql_admins[0].object_id
   storage_account_id              = module.vnet_app[0].resource_ids["storage_account"]
   storage_blob_endpoint           = module.vnet_app[0].storage_endpoints["blob"]
   storage_container_id            = module.vnet_app[0].resource_ids["storage_container"]
@@ -434,6 +437,7 @@ module "vm_mssql_win" {
   tags                            = local.tags
   vm_image_gallery_id             = var.vm_image_gallery_id
   vm_mssql_win_size               = var.vm_mssql_win_size
+  vm_mssql_win_sql_license_type   = var.vm_mssql_win_sql_license_type
   vm_mssql_win_zone               = var.vm_mssql_win_zone
 
   depends_on = [module.vnet_app[0].configure_azure_files_id] # Ensures that Azure Files is configured
