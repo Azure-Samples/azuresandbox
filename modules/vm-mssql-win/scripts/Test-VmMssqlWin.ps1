@@ -2,6 +2,9 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$KeyVaultName,
 
+    [Parameter(Mandatory = $true)]
+    [string]$SqlAdminLoginName,
+
     [ValidateSet('true', 'false')]
     [string]$VerboseResults = 'false'
 )
@@ -455,7 +458,7 @@ catch {
     $failed++
 }
 
-# Tests 12-16: SQL Server tests requiring sysadmin privileges
+# Tests 12-17: SQL Server tests requiring sysadmin privileges
 # RunPowerShellScript runs as NT AUTHORITY\SYSTEM which lacks privileges to query
 # sys.server_principals, sys.master_files, or create databases.
 # Use a single scheduled task running as the domain admin to perform all privileged checks.
@@ -517,6 +520,27 @@ try {
         }
     } catch {
         `$results += "LOGIN|FAIL|Exception: `$_"
+    }
+
+    # Check 1b: The SQL admins Entra group login exists (type 'X', external group) with sysadmin role
+    try {
+        `$entraLogin = '$SqlAdminLoginName'
+        `$r = Run-SqlQuery -Conn `$conn -Query "SELECT type AS LoginType, IS_SRVROLEMEMBER('sysadmin', name) AS IsSysAdmin FROM sys.server_principals WHERE name = N'`$entraLogin'"
+        `$loginType = `$null
+        `$isSysAdmin = `$null
+        foreach (`$row in `$r) {
+            `$loginType = "`$(`$row.LoginType)"
+            `$isSysAdmin = "`$(`$row.IsSysAdmin)"
+        }
+        if (`$loginType -eq 'X' -and `$isSysAdmin -eq '1') {
+            `$results += "ENTRA_LOGIN|PASS|Microsoft Entra group login '`$entraLogin' exists (type X) and is a sysadmin"
+        } elseif (`$loginType) {
+            `$results += "ENTRA_LOGIN|FAIL|'`$entraLogin' exists with type '`$loginType' (expected 'X'), IS_SRVROLEMEMBER=`$isSysAdmin (expected 1)"
+        } else {
+            `$results += "ENTRA_LOGIN|FAIL|Microsoft Entra group login '`$entraLogin' not found"
+        }
+    } catch {
+        `$results += "ENTRA_LOGIN|FAIL|Exception: `$_"
     }
 
     # Check 2: System database data files on M: drive
@@ -640,12 +664,13 @@ exit 0
 
             # Map check names to test labels
             $checkLabels = @{
-                'LOGIN'      = 'SQL Login'
-                'SYSDB_DATA' = 'SQL Config'
-                'SYSDB_LOG'  = 'SQL Config'
-                'TEMPDB'     = 'SQL Config'
-                'CREATEDB'   = 'SQL Smoke Test'
-                'CONNECTION' = 'SQL Connection'
+                'LOGIN'       = 'SQL Login'
+                'ENTRA_LOGIN' = 'SQL Login'
+                'SYSDB_DATA'  = 'SQL Config'
+                'SYSDB_LOG'   = 'SQL Config'
+                'TEMPDB'      = 'SQL Config'
+                'CREATEDB'    = 'SQL Smoke Test'
+                'CONNECTION'  = 'SQL Connection'
             }
 
             foreach ($line in $resultLines) {
@@ -685,6 +710,8 @@ else {
                   elseif (-not $domainName) { 'domain name not available' }
                   else { 'unknown prerequisite failure' }
     Write-TestResult $moduleName 'FAIL' "SQL Login: Skipped - $skipReason" -SanitizedMessage 'SQL Login: Skipped - <value>'
+    $failed++
+    Write-TestResult $moduleName 'FAIL' "SQL Login: Skipped Microsoft Entra group login check - $skipReason" -SanitizedMessage 'SQL Login: Skipped Microsoft Entra group login check - <value>'
     $failed++
     Write-TestResult $moduleName 'FAIL' "SQL Config: Skipped system database data file check - $skipReason" -SanitizedMessage 'SQL Config: Skipped system database data file check - <value>'
     $failed++

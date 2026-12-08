@@ -1,6 +1,12 @@
 #region data
 data "azurerm_client_config" "current" {}
 
+# Looked up for its client ID, which the SQL IaaS Agent uses to select the identity for Microsoft Entra authentication.
+data "azurerm_user_assigned_identity" "graph_reader" {
+  name                = split("/", var.graph_reader_identity_id)[8]
+  resource_group_name = split("/", var.graph_reader_identity_id)[4]
+}
+
 resource "terraform_data" "storage_operations_complete" {
   input = values(azurerm_storage_blob.remote_scripts)[*].id
 }

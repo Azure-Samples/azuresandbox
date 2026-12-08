@@ -15,12 +15,13 @@ locals {
 
   tags = merge(var.tags, var.additional_tags)
 
-  # The SQL admin group and identity are the Entra administrator for both mssql and mysql.
-  enable_sql_admins = var.enable_module_mssql || var.enable_module_mysql
+  # The SQL admin group and identity are the Entra administrator for mssql and mysql, and a sysadmin Entra login on
+  # mssqlwin1 (vm_mssql_win).
+  enable_sql_admins = var.enable_module_mssql || var.enable_module_mysql || var.enable_module_vm_mssql_win
 
   # Modules that use the shared graph reader identity. Keep in sync with the graph_reader_identity_id validation and the
   # root README "Graph Reader Identity" table.
-  enable_graph_reader_identity = var.enable_module_mssql || var.enable_module_mysql
+  enable_graph_reader_identity = var.enable_module_mssql || var.enable_module_mysql || var.enable_module_vm_mssql_win
 
   # With auth_mode = azure_cli and no pre-created identity, Terraform creates the identity and grants it Microsoft Graph
   # permissions. Other auth modes must supply var.graph_reader_identity_id (enforced by its validation).
