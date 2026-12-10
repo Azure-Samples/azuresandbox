@@ -524,7 +524,10 @@ module "petstore" {
   tags                           = local.tags
   unique_seed                    = module.naming.names["resource_group"].unique_seed
 
-  depends_on = [module.vnet_app[0].azure_files_config_vm_extension_id] # Ensure that Azure Files is configured
+  depends_on = [
+    module.vnet_app[0].configure_azure_files_id, # Ensures that Azure Files is configured
+    module.vm_jumpbox_linux,                     # Ensures jumplinux1 has finished cloud-init (docker, Azure CLI) before the image build
+  ]
 }
 
 module "avd" {
@@ -544,7 +547,7 @@ module "avd" {
   unique_seed                   = module.naming.names["resource_group"].unique_seed
   vm_avd_size                   = var.vm_avd_size
 
-  depends_on = [module.vnet_app[0].azure_files_config_vm_extension_id] # Ensure that Azure Files is configured
+  depends_on = [module.vnet_app[0].configure_azure_files_id] # Ensures that Azure Files is configured
 }
 
 module "vnet_onprem" {

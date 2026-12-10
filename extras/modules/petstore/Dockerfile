@@ -7,13 +7,13 @@
 # Registry by the vm-jumpbox-linux host (jumplinux1) - see
 # scripts/build-petstore-image.sh. Both build arguments are supplied by Terraform.
 
-ARG SOURCE_IMAGE=swaggerapi/petstore31:latest
+ARG SOURCE_IMAGE=swaggerapi/petstore31:1.0.11
 FROM ${SOURCE_IMAGE}
 
 # The Application Insights Java agent is published as a versioned GitHub release
 # asset. Note: the unversioned '.../releases/latest/download/...' URL does NOT
 # resolve to the jar (it returns an HTML 404 page), so the version must be pinned.
-ARG APPINSIGHTS_VERSION=3.7.9
+ARG APPINSIGHTS_VERSION=3.7.10
 ADD https://github.com/microsoft/ApplicationInsights-Java/releases/download/${APPINSIGHTS_VERSION}/applicationinsights-agent-${APPINSIGHTS_VERSION}.jar /agent/applicationinsights-agent.jar
 
 # Attach the agent to the JVM for every process started in the container.
