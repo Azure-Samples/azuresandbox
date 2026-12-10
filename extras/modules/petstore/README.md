@@ -17,6 +17,8 @@ This module deploys a demo [petstore](https://petstore.swagger.io/) RESTful API 
 
 Application Insights observability is added without any application code changes by baking the standalone [Application Insights Java agent](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-enable?tabs=java) into the image (attached to the JVM via `JAVA_TOOL_OPTIONS`). Because the shared container registry has public network access disabled, the instrumented image is built and pushed from *jumplinux1* (the in-VNet Docker host provisioned by the *vm-jumpbox-linux* module) using its system-assigned managed identity, orchestrated by an `azurerm_virtual_machine_run_command`. The shared Application Insights resource has local (instrumentation key) authentication disabled, so the container app authenticates to it with **Microsoft Entra ID** using its own system-assigned managed identity (granted *Monitoring Metrics Publisher*) and the `APPLICATIONINSIGHTS_AUTHENTICATION_STRING=Authorization=AAD` environment variable.
 
+This module requires the *vnet-app* and *vm-jumpbox-linux* modules (`enable_module_vnet_app` and `enable_module_vm_jumpbox_linux` set to `true`).
+
 The estimated provisioning time for this module is 15 minutes.
 
 ## Smoke Testing
@@ -91,7 +93,7 @@ Variable | Default | Description
 --- | --- | ---
 app_insights_connection_string |  | Connection string of the shared Application Insights resource (sensitive; endpoint/resource pointer only).
 app_insights_id |  | Resource ID of the shared Application Insights resource telemetry is published to.
-appinsights_agent_version | 3.7.9 | Version of the Application Insights Java agent to install; also used as the image tag.
+appinsights_agent_version | 3.7.10 | Version of the Application Insights Java agent to install. The image tag is `<source image tag>-<agent version>` (e.g. `1.0.11-3.7.10`), so changing either triggers a rebuild.
 appinsights_role_name | petstore | Cloud role name (AppRoleName) reported to Application Insights.
 container_apps_subnet_id |  | Resource ID of subnet for the Container Apps Environment infrastructure.
 container_registry_id |  | The resource ID of an existing Azure Container Registry (ACR) to receive the image.
@@ -102,7 +104,7 @@ log_analytics_workspace_id |  | Resource ID of Log Analytics workspace used for 
 private_dns_zone_id |  | Resource ID of the `privatelink.<location>.azurecontainerapps.io` private DNS zone. The zone is created in and linked to *vnet-shared*, the hub virtual network.
 private_endpoint_subnet_id |  | Subnet where the private endpoint to the Container Apps Environment is placed. This is the centralized private endpoint subnet *snet-privatelink-01* in *vnet-shared*.
 resource_group_name |  | Name of the existing resource group.
-source_container_image | swaggerapi/petstore31:latest | Stock base image (repo/image:tag) used for the instrumented build.
+source_container_image | swaggerapi/petstore31:1.0.11 | Stock base image (repo/image:tag) used for the instrumented build. Pin a specific tag rather than `latest`, because the tag is part of the image tag.
 tags |  | Map of resource tags.
 unique_seed |  | Unique seed appended to generated names (via Azure naming module).
 

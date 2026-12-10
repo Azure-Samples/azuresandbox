@@ -21,12 +21,12 @@ variable "app_insights_id" {
 
 variable "appinsights_agent_version" {
   type        = string
-  description = "The version of the Application Insights Java agent to install in the image. Also used as the image tag."
-  default     = "3.7.9"
+  description = "The version of the Application Insights Java agent to install in the image. Combined with the source image tag to form the image tag."
+  default     = "3.7.10"
 
   validation {
     condition     = can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+$", var.appinsights_agent_version))
-    error_message = "Must be a valid semantic version (e.g. '3.7.9')."
+    error_message = "Must be a valid semantic version (e.g. '3.7.10')."
   }
 }
 
@@ -133,8 +133,8 @@ variable "resource_group_name" {
 
 variable "source_container_image" {
   type        = string
-  description = "The stock container image used as the base image for the instrumented build."
-  default     = "swaggerapi/petstore31:latest"
+  description = "The stock container image used as the base image for the instrumented build. Pin a specific tag: it is part of the image tag, so changing it triggers a rebuild."
+  default     = "swaggerapi/petstore31:1.0.11"
 
   validation {
     condition     = can(regex("^[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+:[a-zA-Z0-9._-]+$", var.source_container_image))

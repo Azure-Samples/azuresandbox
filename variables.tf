@@ -88,8 +88,8 @@ variable "enable_module_petstore" {
   default     = false
 
   validation {
-    condition     = !var.enable_module_petstore || var.enable_module_vnet_app
-    error_message = "enable_module_vnet_app must be true when enable_module_petstore is true because the petstore module references resources from the vnet_app module."
+    condition     = !var.enable_module_petstore || (var.enable_module_vnet_app && var.enable_module_vm_jumpbox_linux)
+    error_message = "enable_module_vnet_app and enable_module_vm_jumpbox_linux must be true when enable_module_petstore is true because the petstore module references resources from the vnet_app module and builds its image on jumplinux1."
   }
 }
 

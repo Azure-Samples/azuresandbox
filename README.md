@@ -527,7 +527,7 @@ client_secret | `null` | Service principal secret. Required when `auth_mode` is 
 enable_module_avd | `false` | Enables the `avd` extra module.
 enable_module_mssql | `false` | Enables the `mssql` module.
 enable_module_mysql | `false` | Enables the `mysql` module.
-enable_module_petstore | `false` | Enables the `petstore` extra module.
+enable_module_petstore | `false` | Enables the `petstore` extra module. Requires `enable_module_vnet_app` and `enable_module_vm_jumpbox_linux`.
 enable_module_vm_jumpbox_linux | `false` | Enables the `vm-jumpbox-linux` module.
 enable_module_vm_mssql_win | `false` | Enables the `vm-mssql-win` module.
 enable_module_vnet_app | `false` | Enables the `vnet-app` module.
