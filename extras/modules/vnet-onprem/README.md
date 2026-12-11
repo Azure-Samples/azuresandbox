@@ -19,7 +19,9 @@ This configuration simulates connectivity between the sandbox environment and an
   * A NAT gateway for outbound internet connectivity.
   * A VPN gateway connection to the sandbox environment.
   * A Windows Server virtual machine (adds2) for use as a domain controller and DNS server for a separate *myonprem.local* domain.
-  * A Windows Server virtual machine (jumpwin2) for use as a jumpbox.
+  * A Windows Server virtual machine (jumpwin2) for use as a jumpbox, with VS Code always installed and database tools installed only when the related database module is enabled (controlled by the `install_ssms` and `install_mysql_workbench` inputs, which the root module sets automatically):
+    * SQL Server Management Studio (SSMS) when the *mssql* or *vm-mssql-win* module is enabled.
+    * MySQL Workbench when the *mysql* module is enabled.
 * Updates to the existing sandbox environment including:
   * A site-to-site VPN gateway connection to the simulated on-premises network.
   * A DNS private resolver for the following use cases:
@@ -27,6 +29,16 @@ This configuration simulates connectivity between the sandbox environment and an
     * Resolve DNS queries from *myonprem.local* to private DNS zones in the sandbox environment.
 
 The estimated provisioning time for this module is 75 minutes.
+
+*adds2* and *jumpwin2* use the same VM baseline as *adds1* and *jumpwin1*: Trusted Launch (Secure Boot and vTPM), the NVMe disk controller, encryption at host, Accelerated Networking and a `StandardSSD_LRS` OS disk. Changing an existing deployment to this baseline replaces both VMs, which rebuilds the *myonprem.local* forest.
+
+Before any run command or VM extension touches *adds2* or *jumpwin2*, Terraform first waits for the Windows guest agent to be ready (*Wait-GuestAgentReady.ps1*), registers Microsoft Update (*Enable-MicrosoftUpdate.ps1*), then installs pending Critical and Security Windows updates using the platform [installPatches](https://learn.microsoft.com/en-us/rest/api/compute/virtual-machines/install-patches) action and reboots the VM if required (wait for agent → patch → reboot → configure). Patching runs for up to 2 hours. If a patch run reports a status of `Failed`, the apply fails instead of configuring a partially patched VM. The patch results are surfaced in the `patch_install_result` output. Because a failed result stays in Terraform state, later plans fail too until you re-run patching with `terraform apply -replace='module.vnet_onprem[0].azapi_resource_action.vm_adds_install_patches'` (or `vm_jumpbox_win_install_patches`).
+
+After patching, *adds2* is promoted to a domain controller for *myonprem.local* and its DNS conditional forwarders are configured. *jumpwin2* then joins the domain. The domain join extension doesn't restart the VM itself, because its asynchronous restart could kill configuration steps that had already started. Instead, Terraform restarts *jumpwin2* with the platform [restart](https://learn.microsoft.com/en-us/rest/api/compute/virtual-machines/restart) action, waits 2 more minutes for the guest agent to settle, and then installs software (patch → join domain → restart → configure).
+
+After deployment, both VMs are assigned to the sandbox's Azure Update Manager maintenance configuration as the last step of their deployment, and are patched on its schedule. See [Patching](../../../README.md#patching).
+
+When the root module's `vm_image_gallery_id` is set, *adds2* uses the latest version of the `adds` custom image and *jumpwin2* uses the latest version of the `jumpwin` custom image. The `adds` image is patched only, so AD DS installation and promotion still run at deployment time. The `jumpwin` image already has the Windows features, VS Code, SSMS and MySQL Workbench, so the features and software steps are skipped and `install_ssms` and `install_mysql_workbench` have no effect. See [Custom images](../../../README.md#custom-images).
 
 ## Smoke testing
 
@@ -291,11 +303,13 @@ This module is organized as follows:
 ├── scripts/
 |   ├── Configure-Adds.ps1              # Configures Active Directory Domain Services on adds2
 |   ├── Configure-AddsDns.ps1           # Configures DNS conditional forwarders on adds2
+|   ├── Enable-MicrosoftUpdate.ps1      # Registers Microsoft Update so other Microsoft products are patched
 |   ├── Install-Software.ps1            # Installs software on jumpwin2
 |   ├── Install-WindowsFeatures.ps1     # Installs Windows features on jumpwin2
-|   ├── Test-VnetOnpremAdds.ps1         # Unit tests for AD DS and DNS on adds2
-|   ├── Test-VnetOnpremJumpbox.ps1      # Unit tests for domain join and software on jumpwin2
-|   └── Test-VnetOnpremLocal.ps1        # Unit tests for VNet, VPN, and DNS resolver via Az PowerShell
+|   ├── Test-VnetOnpremAdds.ps1         # Unit tests for AD DS, DNS and Microsoft Update on adds2
+|   ├── Test-VnetOnpremJumpbox.ps1      # Unit tests for domain join, software and Microsoft Update on jumpwin2
+|   ├── Test-VnetOnpremLocal.ps1        # Unit tests for VNet, VPN, DNS resolver, VM patching and VM baseline via Az PowerShell
+|   └── Wait-GuestAgentReady.ps1        # Waits for the guest agent to finish any self-update before patching
 ├── compute.tf                          # Compute resource configurations   
 ├── locals.tf                           # Local variables
 ├── main.tf                             # Resource configurations  
@@ -317,9 +331,12 @@ admin_password | | Strong password for admin accounts. Defined in vnet-shared mo
 admin_username | bootstrapadmin | The username used for provisioning administrator accounts. *onprem* is prepended to differentiate the accounts in this module.
 automation_account_name | aa-sand-dev | The name of the Azure Automation Account used for state configuration (DSC).
 dns_server_cloud | `10.1.1.4` | The IP address of the sandbox DNS server.
+install_mysql_workbench | false | Install MySQL Workbench on jumpwin2. Set by the root module to `true` when the *mysql* module is enabled.
+install_ssms | false | Install SQL Server Management Studio (SSMS) on jumpwin2. Set by the root module to `true` when the *mssql* or *vm-mssql-win* module is enabled.
 key_vault_id | | The ID of the key vault defined in the root module.
 key_vault_name | | The name of the key vault defined in the root module.
 location | | The Azure region defined in the root module.
+maintenance_configuration_id | | The ID of the sandbox's Azure Update Manager maintenance configuration from the vnet-shared module. Both VMs are assigned to it for scheduled patching.
 resource_group_name | | The name of the resource group defined in the root module.
 subnet_adds_address_prefix | `192.168.1.0/24` | The address prefix for the AD Domain Services subnet in the simulated on-premises network.
 subnet_GatewaySubnet_address_prefix | `192.168.0.0/24` | The address prefix for the GatewaySubnet subnet in the simulated on-premises network.
@@ -329,18 +346,19 @@ tags | | The tags defined in the root module.
 virtual_networks_cloud | | The names and resource ids of the virtual networks in the cloud sandbox environment.
 vm_adds_image_offer | WindowsServer | The offer type of the virtual machine image used to create the VM.
 vm_adds_image_publisher | MicrosoftWindowsServer | The publisher for the virtual machine image used to create the VM.
-vm_adds_image_sku | 2025-datacenter-azure-edition-core | The sku of the virtual machine image used to create the VM.
+vm_adds_image_sku | 2025-datacenter-core-g2 | The sku of the virtual machine image used to create the VM.
 vm_adds_image_version | Latest | The version of the virtual machine image used to create the VM.
 vm_adds_name | adds2 | The name of the VM.
-vm_adds_size | `Standard_D2ls_v6` | The size of the virtual machine. Defined by the root module's `vm_jumpbox_size` variable.
-vm_adds_storage_account_type | Standard_LRS | The storage replication type to be used for the VMs OS and data disks.
+vm_adds_size | `Standard_D2ls_v6` | The size of the virtual machine. Defined by the root module's `vm_jumpbox_size` variable. Must be a v6 D-series size (`Standard_D<vCPU>[a][l][d]s_v6`), which supports Trusted Launch, the NVMe disk controller and Accelerated Networking.
+vm_adds_storage_account_type | `StandardSSD_LRS` | The storage type to be used for the VM's OS disk. Standard HDD (`Standard_LRS`) is not permitted because Azure is retiring Standard HDD OS disks on September 8, 2028.
+vm_image_gallery_id | `null` | Resource ID of the Azure Compute Gallery with custom images, or `null` for platform images. Defined by the root module's `vm_image_gallery_id` variable and checked there. When set, the `*_image_*` variables are ignored.
 vm_jumpbox_win_image_offer | WindowsServer | The offer type of the virtual machine image used to create the VM.
 vm_jumpbox_win_image_publisher | MicrosoftWindowsServer | The publisher for the virtual machine image used to create the VM.
-vm_jumpbox_win_image_sku | 2025-datacenter-azure-edition | The sku of the virtual machine image used to create the VM.
+vm_jumpbox_win_image_sku | 2025-datacenter-g2 | The sku of the virtual machine image used to create the VM.
 vm_jumpbox_win_image_version | Latest | The version of the virtual machine image used to create the VM.
 vm_jumpbox_win_name | jumpwin2 | The name of the VM.
-vm_jumpbox_win_size | `Standard_D2ls_v6` | The size of the virtual machine. Defined by the root module's `vm_jumpbox_size` variable.
-vm_jumpbox_win_storage_account_type | Standard_LRS | The storage replication type to be used for the VMs OS and data disks.
+vm_jumpbox_win_size | `Standard_D2ls_v6` | The size of the virtual machine. Defined by the root module's `vm_jumpbox_size` variable. Must be a v6 D-series size (`Standard_D<vCPU>[a][l][d]s_v6`), which supports Trusted Launch, the NVMe disk controller and Accelerated Networking.
+vm_jumpbox_win_storage_account_type | `StandardSSD_LRS` | The storage type to be used for the VM's OS disk. Standard HDD (`Standard_LRS`) is not permitted because Azure is retiring Standard HDD OS disks on September 8, 2028.
 vnet_address_space | `192.168.0.0/16` | The address space in CIDR notation for the new virtual network used to simulate an on-premises network.
 vnet_asn | 65123 | The ASN for the on premises network.
 vnet_name | onprem | The name of the virtual network used to simulate the on-premises network.
@@ -353,7 +371,12 @@ This section lists the resources included in this configuration.
 
 Address | Name | Notes
 --- | --- | ---
+module.vnet_onprem[0].azapi_resource_action.restart_after_domain_join | | Restarts *jumpwin2* after the domain join, so the join's own asynchronous restart can't kill later configuration steps.
+module.vnet_onprem[0].azapi_resource_action.vm_adds_install_patches | | Installs Critical and Security updates on *adds2* (rebooting if required) within a 2-hour window, failing the apply if the patch run reports `Failed`, after the guest agent readiness wait and before any other run command runs on it.
+module.vnet_onprem[0].azapi_resource_action.vm_jumpbox_win_install_patches | | Installs Critical and Security updates on *jumpwin2* (rebooting if required) within a 2-hour window, failing the apply if the patch run reports `Failed`, after the guest agent readiness wait and before any other run command or extension runs on it.
 module.vnet_onprem[0].azurerm_local_network_gateway.this | lgw-sand-dev | Local network gateway for the simulated on-premises network.
+module.vnet_onprem[0].azurerm_maintenance_assignment_virtual_machine.vm_adds | | Assigns *adds2* to the sandbox maintenance configuration for scheduled patching. Created as the last step of the VM's deployment.
+module.vnet_onprem[0].azurerm_maintenance_assignment_virtual_machine.vm_jumpbox_win | | Assigns *jumpwin2* to the sandbox maintenance configuration for scheduled patching. Created as the last step of the VM's deployment.
 module.vnet_onprem[0].azurerm_nat_gateway.this | ngsanddev | NAT gateway for the simulated on-premises network.
 module.vnet_onprem[0].azurerm_nat_gateway_public_ip_association.this | | Public IP address association for the NAT gateway in the simulated on-premises network.
 module.vnet_onprem[0].azurerm_network_interface.vm_adds | nic-sand-dev-adds2 | Network interface for the adds2 VM.
@@ -379,8 +402,8 @@ module.vnet_onprem[0].azurerm_virtual_network_gateway_connection.this | con-sand
 module.vnet_onprem[0].azurerm_vpn_gateway.this | vpng-sand-dev | Site-to-site VPN gateway for the cloud sandbox environment.
 module.vnet_onprem[0].azurerm_vpn_gateway_connection.this | cloud-to-onprem | Site-to-site VPN gateway connection to the simulated on-premises network.
 module.vnet_onprem[0].azurerm_vpn_site.this | vst-sand-dev | VPN site for the simulated on-premises network.
-module.vnet_onprem[0].azurerm_windows_virtual_machine.vm_adds | adds2 | Windows domain controller / DNS server VM in the simulated on-premises network.
-module.vnet_onprem[0].azurerm_windows_virtual_machine.vm_jumpbox_win | jumpwin2 | Windows jumpbox VM in the simulated on-premises network.
+module.vnet_onprem[0].azurerm_windows_virtual_machine.vm_adds | adds2 | Windows domain controller / DNS server VM in the simulated on-premises network. Configured with NVMe disk controller, encryption at host, secure boot and vTPM (Trusted Launch).
+module.vnet_onprem[0].azurerm_windows_virtual_machine.vm_jumpbox_win | jumpwin2 | Windows jumpbox VM in the simulated on-premises network. Configured with NVMe disk controller, encryption at host, secure boot and vTPM (Trusted Launch).
 
 ### Output Variables
 
@@ -388,5 +411,6 @@ This section includes a list of output variables returned by the module.
 
 Name | Comments
 --- | ---
+patch_install_result | A map with the result of the *adds2* and *jumpwin2* patch installations (status, rebootStatus, installed/failed/pending patch counts, maintenanceWindowExceeded).
 resource_ids | A map of resource IDs for key resources in the module.
 resource_names | A map of resource names for key resources in the module.

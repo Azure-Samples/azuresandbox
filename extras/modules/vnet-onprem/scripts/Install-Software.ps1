@@ -1,3 +1,13 @@
+# Installs jumpwin2 software with winget. A copy of modules/vnet-app/scripts/Install-Software.ps1 (the
+# single source shared by jumpwin1 and the pre-built jumpwin image); keep the two in sync. Runs as SYSTEM
+# under a run command and is idempotent.
+param(
+    # Run-command parameters arrive as strings; parsed to bool below.
+    [string]$InstallSsms = 'false',
+    [string]$InstallMysqlWorkbench = 'false',
+    [string]$InstallAll = 'false'
+)
+
 #region functions
 function Write-Log {
     param( [string] $msg)
@@ -14,6 +24,11 @@ function Exit-WithError {
 
 #region main
 Write-Log "Running '$PSCommandPath' (PowerShell $($PSVersionTable.PSVersion))..."
+
+$installAllFlag = [System.Convert]::ToBoolean($InstallAll)
+$installSsmsFlag = $installAllFlag -or [System.Convert]::ToBoolean($InstallSsms)
+$installMysqlWorkbenchFlag = $installAllFlag -or [System.Convert]::ToBoolean($InstallMysqlWorkbench)
+Write-Log "Parameters: InstallAll='$installAllFlag' InstallSsms='$installSsmsFlag' InstallMysqlWorkbench='$installMysqlWorkbenchFlag'"
 
 # Resolve winget executable path
 # When running as SYSTEM (e.g. via VM RunCommand), winget is not in PATH and the
@@ -62,24 +77,32 @@ foreach ($pattern in $frameworkPatterns) {
 $env:PATH = ($frameworkDirs -join ";") + ";$env:PATH"
 Write-Log "Updated PATH with winget framework dependencies."
 
-# Winget exit codes
-$WINGET_SUCCESS              =  0
-$WINGET_ALREADY_INSTALLED    = -1978335207  # 0x8A150019 UPDATE_NOT_APPLICABLE
-$WINGET_MISSING_DEPENDENCY   = -1978335189  # 0x8A15002B INSTALL_MISSING_DEPENDENCY
-$WINGET_PACKAGE_IN_USE       = -1978335231  # 0x8A150101 APPINSTALLER_CLI_ERROR_INSTALL_PACKAGE_IN_USE
+# Winget exit codes (https://github.com/microsoft/winget-cli/blob/master/doc/windows/package-manager/winget/returnCodes.md)
+$WINGET_SUCCESS                =  0
+$WINGET_UPDATE_NOT_APPLICABLE  = -1978335189  # 0x8A15002B APPINSTALLER_CLI_ERROR_UPDATE_NOT_APPLICABLE
+$WINGET_ALREADY_INSTALLED      = -1978335135  # 0x8A150061 APPINSTALLER_CLI_ERROR_PACKAGE_ALREADY_INSTALLED
+$WINGET_PACKAGE_IN_USE         = -1978334975  # 0x8A150101 APPINSTALLER_CLI_ERROR_INSTALL_PACKAGE_IN_USE
 
 # Install software using winget CLI.
 Write-Log "Installing software using winget..."
 
+# Packages are installed serially; winget does not support concurrent installs.
+# Optional packages are included only when the related database module is enabled.
 $packages = @(
-    @{ Id = "Microsoft.VisualStudioCode"; Name = "Visual Studio Code" },
-    @{ Id = "Microsoft.SQLServerManagementStudio.22"; Name = "SQL Server Management Studio" },
+    @{ Id = "Microsoft.VisualStudioCode"; Name = "Visual Studio Code" }
+)
+
+if ($installSsmsFlag) {
+    $packages += @{ Id = "Microsoft.SQLServerManagementStudio.22"; Name = "SQL Server Management Studio" }
+}
+
+if ($installMysqlWorkbenchFlag) {
     # The 26.x MSI is a dual-purpose WiX package that defaults to a per-user install when run
     # silently, and the winget manifest doesn't map --scope machine to an MSI property. Override
     # the installer arguments with ALLUSERS=1 to force a machine-wide install.
     # See https://github.com/Azure-Samples/azuresandbox/issues/760
-    @{ Id = "Oracle.MySQLWorkbench"; Name = "MySQL Workbench"; Override = "/qn /norestart ALLUSERS=1" }
-)
+    $packages += @{ Id = "Oracle.MySQLWorkbench"; Name = "MySQL Workbench"; Override = "/qn /norestart ALLUSERS=1" }
+}
 
 $failed = $false
 
@@ -87,6 +110,10 @@ foreach ($package in $packages) {
     Write-Log "Installing $($package.Name) (winget id: $($package.Id))..."
 
     $wingetArgs = @("install", "--id", $package.Id, "--source", "winget", "--silent", "--scope", "machine", "--accept-package-agreements", "--accept-source-agreements")
+    if ($package.Version) {
+        $wingetArgs += @("--version", $package.Version, "--force")
+        Write-Log "Pinning $($package.Name) to version $($package.Version)."
+    }
     if ($package.Override) {
         $wingetArgs += @("--override", $package.Override)
         Write-Log "Overriding $($package.Name) installer arguments with '$($package.Override)'."
@@ -101,8 +128,8 @@ foreach ($package in $packages) {
     elseif ($exitCode -eq $WINGET_ALREADY_INSTALLED) {
         Write-Log "$($package.Name) is already installed."
     }
-    elseif ($exitCode -eq $WINGET_MISSING_DEPENDENCY) {
-        Write-Log "$($package.Name) installed successfully (unmanaged dependency warning ignored)."
+    elseif ($exitCode -eq $WINGET_UPDATE_NOT_APPLICABLE) {
+        Write-Log "$($package.Name) is already installed (no applicable update)."
     }
     elseif ($exitCode -eq $WINGET_PACKAGE_IN_USE) {
         Write-Log "FAILED: $($package.Name). Package in use (APPINSTALLER_CLI_ERROR_INSTALL_PACKAGE_IN_USE)."
@@ -116,7 +143,7 @@ foreach ($package in $packages) {
 }
 
 if ($failed) {
-    Exit-WithError "One or more winget package installations failed. See log above."
+    Exit-WithError "One or more package installations failed. See log above."
 }
 
 Write-Log "Install-Software complete."

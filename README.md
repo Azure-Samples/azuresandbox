@@ -965,10 +965,10 @@ jumplinux1 | Linux Jumpbox VM | vm-jumpbox-linux | Ubuntu Server LTS 26.04 (Reso
 
 ### Custom Images
 
-By default the sandbox VMs (`adds1`, `jumpwin1`, `jumplinux1`, `mssqlwin1`) use **platform images** from Azure Marketplace and install their software and patches at deployment time. To shorten deployments, set `vm_image_gallery_id` in `terraform.tfvars` to an Azure Compute Gallery with **custom images** built by the [image-gallery](./extras/configurations/rg-devops-iac/modules/image-gallery/README.md) module of rg-devops-iac. Each enabled module then uses the latest version of its custom image: `adds` (vnet_shared), `jumpwin` (vnet_app), `jumplinux` (vm_jumpbox_linux) and `mssqlwin` (vm_mssql_win).
+By default the sandbox VMs (`adds1`, `jumpwin1`, `jumplinux1`, `mssqlwin1`) use **platform images** from Azure Marketplace and install their software and patches at deployment time. To shorten deployments, set `vm_image_gallery_id` in `terraform.tfvars` to an Azure Compute Gallery with **custom images** built by the [image-gallery](./extras/configurations/rg-devops-iac/modules/image-gallery/README.md) module of rg-devops-iac. Each enabled module then uses the latest version of its custom image: `adds` (vnet_shared), `jumpwin` (vnet_app), `jumplinux` (vm_jumpbox_linux) and `mssqlwin` (vm_mssql_win). With the [vnet-onprem](./extras/modules/vnet-onprem/) extra module, `adds2` and `jumpwin2` use the `adds` and `jumpwin` images too.
 
 * The gallery must be in the same subscription and region as the sandbox, and each required image definition needs a version that is replicated to that region.
-* Custom images come with their software preinstalled, so `jumpwin1` always has VS Code, SSMS and MySQL Workbench. Deployment-specific steps such as AD DS promotion, domain join and SQL Server configuration still run at deployment time.
+* Custom images come with their software preinstalled, so `jumpwin1` (and `jumpwin2`) always has VS Code, SSMS and MySQL Workbench. Deployment-specific steps such as AD DS promotion, domain join and SQL Server configuration still run at deployment time.
 * Patching, including deployment-time patching, works the same for platform images and custom images. See [Patching](#patching).
 
 ### Patching
@@ -983,7 +983,7 @@ Assessment | Every 24 hours (`AutomaticByPlatform`); results in Update Manager |
 Deployment-time patching | `installPatches` action before any run command or extension, so an update reboot can't interrupt configuration. Fast on a recently patched custom image, slow on a stale platform image. | None. Updates wait for the first scheduled window
 Product coverage | Microsoft Update enabled, so SQL Server and other Microsoft products are patched. Only Update Manager installs updates; Azure turns off Windows' own automatic updates | Configured apt repositories. Only Update Manager installs updates; Azure turns off Ubuntu's `unattended-upgrades`
 
-Scheduled patching skips VMs that are deallocated during the window, so start the sandbox VMs (`./scripts/manage-vms.sh start`) for the window or patch them on demand from Update Manager. Scheduled reboots can restart the domain controller `adds1`.
+Scheduled patching skips VMs that are deallocated during the window, so start the sandbox VMs (`./scripts/manage-vms.sh start`) for the window or patch them on demand from Update Manager. Scheduled reboots can restart the domain controller `adds1` (and `adds2` with vnet-onprem).
 
 **Trade-off:** Azure's [automatic VM guest patching](https://learn.microsoft.com/azure/virtual-machines/automatic-vm-guest-patching) doesn't support [custom images](https://learn.microsoft.com/azure/update-manager/manage-updates-customized-images), so the sandbox uses the schedule everywhere instead of only for custom images. For VMs that use supported platform images, this gives up catch-up patching after downtime, availability-first phased rollout, zero-configuration off-peak timing, and daily Ubuntu security updates. In return, every VM has one documented and tested behavior with control over the window, update types and reboots.
 

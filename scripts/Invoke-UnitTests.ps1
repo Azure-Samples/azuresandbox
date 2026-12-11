@@ -1116,7 +1116,11 @@ $testConfigs = [ordered]@{
         ModuleName = 'vnet_onprem'
         ScriptPath = Join-Path $repoRoot 'extras' 'modules' 'vnet-onprem' 'scripts' 'Test-VnetOnpremJumpbox.ps1'
         CommandId  = 'RunPowerShellScript'
-        Parameters = @{}
+        Parameters = @{
+            # Mirrors root main.tf install_ssms / install_mysql_workbench wiring, derived from deployed modules.
+            ExpectSsms           = ($resourceNames.ContainsKey('mssql_server') -or $resourceNames.ContainsKey('virtual_machine_mssqlwin1')).ToString().ToLower()
+            ExpectMysqlWorkbench = $resourceNames.ContainsKey('mysql_server').ToString().ToLower()
+        }
     }
     '$local_vnet_onprem' = @{
         Module     = 'vnet-onprem'
@@ -1124,9 +1128,12 @@ $testConfigs = [ordered]@{
         RunLocal   = $true
         ScriptPath = Join-Path $repoRoot 'extras' 'modules' 'vnet-onprem' 'scripts' 'Test-VnetOnpremLocal.ps1'
         Parameters = @{
-            ResourceGroupName      = $resourceGroupName
-            VnetOnpremName         = $resourceNames['virtual_network_onprem']
-            PrivateDnsResolverName = $resourceNames['private_dns_resolver']
+            ResourceGroupName            = $resourceGroupName
+            VnetOnpremName               = $resourceNames['virtual_network_onprem']
+            PrivateDnsResolverName       = $resourceNames['private_dns_resolver']
+            VmAddsName                   = $resourceNames['virtual_machine_adds2']
+            VmJumpboxWinName             = $resourceNames['virtual_machine_jumpwin2']
+            MaintenanceConfigurationName = $resourceNames['maintenance_configuration']
         }
     }
 }

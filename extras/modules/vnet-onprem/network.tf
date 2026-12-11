@@ -118,9 +118,10 @@ resource "azurerm_subnet_nat_gateway_association" "associations" {
 
 #region onprem nics
 resource "azurerm_network_interface" "vm_adds" {
-  name                = "${module.naming.names["network_interface"].name}-${var.vm_adds_name}"
-  location            = var.location
-  resource_group_name = var.resource_group_name
+  name                           = "${module.naming.names["network_interface"].name}-${var.vm_adds_name}"
+  location                       = var.location
+  resource_group_name            = var.resource_group_name
+  accelerated_networking_enabled = true
 
   ip_configuration {
     name                          = "Primary"
@@ -132,9 +133,10 @@ resource "azurerm_network_interface" "vm_adds" {
 }
 
 resource "azurerm_network_interface" "vm_jumpbox_win" {
-  name                = "${module.naming.names["network_interface"].name}-${var.vm_jumpbox_win_name}"
-  location            = var.location
-  resource_group_name = var.resource_group_name
+  name                           = "${module.naming.names["network_interface"].name}-${var.vm_jumpbox_win_name}"
+  location                       = var.location
+  resource_group_name            = var.resource_group_name
+  accelerated_networking_enabled = true
 
   ip_configuration {
     name                          = "Primary"

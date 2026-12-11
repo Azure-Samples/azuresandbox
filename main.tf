@@ -555,16 +555,20 @@ module "vnet_onprem" {
 
   count = var.enable_module_vnet_onprem ? 1 : 0
 
-  adds_domain_name_cloud = module.vnet_shared.adds_domain_name
-  admin_password         = module.vnet_shared.admin_password
-  admin_username         = module.vnet_shared.admin_username
-  dns_server_cloud       = module.vnet_shared.dns_server
-  location               = azurerm_resource_group.this.location
-  resource_group_name    = azurerm_resource_group.this.name
-  subnets_cloud          = module.vnet_shared.subnets
-  tags                   = local.tags
-  vm_adds_size           = var.vm_jumpbox_size
-  vm_jumpbox_win_size    = var.vm_jumpbox_size
+  adds_domain_name_cloud       = module.vnet_shared.adds_domain_name
+  admin_password               = module.vnet_shared.admin_password
+  admin_username               = module.vnet_shared.admin_username
+  dns_server_cloud             = module.vnet_shared.dns_server
+  install_mysql_workbench      = var.enable_module_mysql
+  install_ssms                 = var.enable_module_mssql || var.enable_module_vm_mssql_win
+  location                     = azurerm_resource_group.this.location
+  maintenance_configuration_id = module.vnet_shared.resource_ids["maintenance_configuration"]
+  resource_group_name          = azurerm_resource_group.this.name
+  subnets_cloud                = module.vnet_shared.subnets
+  tags                         = local.tags
+  vm_adds_size                 = var.vm_jumpbox_size
+  vm_image_gallery_id          = var.vm_image_gallery_id
+  vm_jumpbox_win_size          = var.vm_jumpbox_size
 
   virtual_networks_cloud = {
     virtual_network_shared = {
