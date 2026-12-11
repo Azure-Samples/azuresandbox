@@ -50,6 +50,18 @@ variable "dns_server_cloud" {
   }
 }
 
+variable "install_mysql_workbench" {
+  type        = bool
+  description = "Install MySQL Workbench on jumpwin2. Set by the root module when the mysql module is enabled."
+  default     = false
+}
+
+variable "install_ssms" {
+  type        = bool
+  description = "Install SQL Server Management Studio (SSMS) on jumpwin2. Set by the root module when the mssql or vm_mssql_win module is enabled."
+  default     = false
+}
+
 variable "location" {
   type        = string
   description = "The name of the Azure Region where resources will be provisioned."
@@ -57,6 +69,16 @@ variable "location" {
   validation {
     condition     = can(regex("^[a-z0-9-]+$", var.location))
     error_message = "Must be a valid Azure region name. It should only contain lowercase letters, numbers, and dashes."
+  }
+}
+
+variable "maintenance_configuration_id" {
+  type        = string
+  description = "The ID of the Azure Update Manager maintenance configuration owned by vnet-shared. Each VM is assigned to it as its last deployment step, so it's patched on the sandbox schedule."
+
+  validation {
+    condition     = can(regex("(?i)^/subscriptions/[0-9a-f-]+/resourceGroups/[^/]+/providers/Microsoft\\.Maintenance/maintenanceConfigurations/[^/]+$", var.maintenance_configuration_id))
+    error_message = "Must be a maintenance configuration resource ID: '/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Maintenance/maintenanceConfigurations/{name}'."
   }
 }
 
@@ -152,7 +174,7 @@ variable "vm_adds_image_publisher" {
 variable "vm_adds_image_sku" {
   type        = string
   description = "The sku of the virtual machine image used to create the VM"
-  default     = "2025-datacenter-azure-edition-core"
+  default     = "2025-datacenter-core-g2"
 
   validation {
     condition     = can(regex("^[a-zA-Z0-9-._]{1,64}$", var.vm_adds_image_sku))
@@ -184,24 +206,30 @@ variable "vm_adds_name" {
 
 variable "vm_adds_size" {
   type        = string
-  description = "The size of the virtual machine."
-  # default     = "Standard_B2ls_v2" # Now sourced from root variable 'vm_jumpbox_size'; see main.tf.
+  description = "The size of the virtual machine. Must be a v6 D-series size, which supports Trusted Launch, the NVMe disk controller and Accelerated Networking."
+  # default     = "Standard_D2ls_v6" # Now sourced from root variable 'vm_jumpbox_size'; see main.tf.
 
   validation {
-    condition     = can(regex("^[a-zA-Z0-9_]+$", var.vm_adds_size))
-    error_message = "Must conform to Azure virtual machine size naming conventions: it can only contain alphanumeric characters and underscores (_). Examples include 'Standard_DS1_v2' or 'Standard_B2ms'."
+    condition     = can(regex("^Standard_D[0-9]+a?l?d?s_v6$", var.vm_adds_size))
+    error_message = "Must be a v6 D-series size matching the pattern 'Standard_D<vCPU>[a][l][d]s_v6' (e.g. 'Standard_D2ls_v6', 'Standard_D2s_v6', 'Standard_D2ds_v6', 'Standard_D2als_v6')."
   }
 }
 
 variable "vm_adds_storage_account_type" {
   type        = string
-  description = "The storage replication type to be used for the VMs OS and data disks."
-  default     = "Standard_LRS"
+  description = "The storage type to be used for the VM's OS disk. Standard HDD (Standard_LRS) is not permitted because Azure is retiring Standard HDD OS disks on September 8, 2028."
+  default     = "StandardSSD_LRS"
 
   validation {
-    condition     = contains(["Standard_LRS", "Premium_LRS", "StandardSSD_LRS", "Premium_ZRS", "StandardSSD_ZRS"], var.vm_adds_storage_account_type)
-    error_message = "Must be one of the valid Azure storage SKUs for managed disks: 'Standard_LRS', 'Premium_LRS', 'StandardSSD_LRS', 'Premium_ZRS', or 'StandardSSD_ZRS'."
+    condition     = contains(["Premium_LRS", "StandardSSD_LRS", "Premium_ZRS", "StandardSSD_ZRS"], var.vm_adds_storage_account_type)
+    error_message = "The 'vm_adds_storage_account_type' must be one of the valid Azure storage SKUs for OS disks: 'Premium_LRS', 'StandardSSD_LRS', 'Premium_ZRS', or 'StandardSSD_ZRS'. Standard HDD (Standard_LRS) is not permitted for OS disks."
   }
+}
+
+variable "vm_image_gallery_id" {
+  type        = string
+  description = "Optional resource ID of an Azure Compute Gallery with custom images. When set, adds2 and jumpwin2 use the latest versions of the 'adds' and 'jumpwin' image definitions and the 'vm_adds_image_*' and 'vm_jumpbox_win_image_*' variables are ignored. Checked by the root module."
+  default     = null
 }
 
 variable "vm_jumpbox_win_image_offer" {
@@ -229,7 +257,7 @@ variable "vm_jumpbox_win_image_publisher" {
 variable "vm_jumpbox_win_image_sku" {
   type        = string
   description = "The sku of the virtual machine image used to create the VM"
-  default     = "2025-datacenter-azure-edition"
+  default     = "2025-datacenter-g2"
 
   validation {
     condition     = can(regex("^[a-zA-Z0-9-._]{1,64}$", var.vm_jumpbox_win_image_sku))
@@ -261,23 +289,23 @@ variable "vm_jumpbox_win_name" {
 
 variable "vm_jumpbox_win_size" {
   type        = string
-  description = "The size of the virtual machine."
-  # default     = "Standard_B2ls_v2" # Now sourced from root variable 'vm_jumpbox_size'; see main.tf.
+  description = "The size of the virtual machine. Must be a v6 D-series size, which supports Trusted Launch, the NVMe disk controller and Accelerated Networking."
+  # default     = "Standard_D2ls_v6" # Now sourced from root variable 'vm_jumpbox_size'; see main.tf.
 
   validation {
-    condition     = can(regex("^[a-zA-Z0-9_]+$", var.vm_jumpbox_win_size))
-    error_message = "Must conform to Azure virtual machine size naming conventions: it can only contain alphanumeric characters and underscores (_). Examples include 'Standard_DS1_v2' or 'Standard_B2ms'."
+    condition     = can(regex("^Standard_D[0-9]+a?l?d?s_v6$", var.vm_jumpbox_win_size))
+    error_message = "Must be a v6 D-series size matching the pattern 'Standard_D<vCPU>[a][l][d]s_v6' (e.g. 'Standard_D2ls_v6', 'Standard_D2s_v6', 'Standard_D2ds_v6', 'Standard_D2als_v6')."
   }
 }
 
 variable "vm_jumpbox_win_storage_account_type" {
   type        = string
-  description = "The storage replication type to be used for the VMs OS and data disks."
-  default     = "Standard_LRS"
+  description = "The storage type to be used for the VM's OS disk. Standard HDD (Standard_LRS) is not permitted because Azure is retiring Standard HDD OS disks on September 8, 2028."
+  default     = "StandardSSD_LRS"
 
   validation {
-    condition     = contains(["Standard_LRS", "Premium_LRS", "StandardSSD_LRS", "Premium_ZRS", "StandardSSD_ZRS"], var.vm_jumpbox_win_storage_account_type)
-    error_message = "Must be one of the valid Azure storage SKUs for managed disks: 'Standard_LRS', 'Premium_LRS', 'StandardSSD_LRS', 'Premium_ZRS', or 'StandardSSD_ZRS'."
+    condition     = contains(["Premium_LRS", "StandardSSD_LRS", "Premium_ZRS", "StandardSSD_ZRS"], var.vm_jumpbox_win_storage_account_type)
+    error_message = "The 'vm_jumpbox_win_storage_account_type' must be one of the valid Azure storage SKUs for OS disks: 'Premium_LRS', 'StandardSSD_LRS', 'Premium_ZRS', or 'StandardSSD_ZRS'. Standard HDD (Standard_LRS) is not permitted for OS disks."
   }
 }
 
