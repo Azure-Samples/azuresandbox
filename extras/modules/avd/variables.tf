@@ -19,17 +19,6 @@ variable "admin_username" {
   }
 }
 
-variable "configuration_zip_url" {
-  type        = string
-  description = "The URL of the configuration zip file used to install the agent"
-  default     = "https://wvdportalstorageblob.blob.core.windows.net/galleryartifacts/Configuration_1.0.02790.438.zip"
-
-  validation {
-    condition     = can(regex("^https?://.*\\.zip$", var.configuration_zip_url))
-    error_message = "Must be a valid HTTP or HTTPS URL ending with .zip."
-  }
-}
-
 variable "key_vault_id" {
   type        = string
   description = "The existing key vault where secrets are stored"
@@ -120,7 +109,7 @@ variable "unique_seed" {
 variable "vm_image_sku" {
   type        = string
   description = "Gallery image SKU for the session host VMs"
-  default     = "win11-24h2-avd-m365"
+  default     = "win11-26h2-avd-m365"
 
   validation {
     condition     = can(regex("^[a-zA-Z0-9-._]{1,64}$", var.vm_image_sku))
@@ -152,11 +141,11 @@ variable "vm_name_remoteapp" {
 
 variable "vm_avd_size" {
   type        = string
-  description = "The size of the session host VMs. A size without a local temp disk is sufficient because the session hosts do not use local temp storage."
+  description = "The size of the session host VMs. Must be a v6 D-series size, which supports Trusted Launch, the NVMe disk controller and Accelerated Networking. A size without a local temp disk is sufficient because the session hosts do not use local temp storage."
   # default     = "Standard_D4s_v6" # Now sourced from root variable 'vm_avd_size'; see main.tf.
 
   validation {
-    condition     = can(regex("^[a-zA-Z0-9_]+$", var.vm_avd_size))
-    error_message = "Must conform to Azure virtual machine size naming conventions: it can only contain alphanumeric characters and underscores (_). Examples include 'Standard_D4s_v6' or 'Standard_D8s_v6'."
+    condition     = can(regex("^Standard_D[0-9]+a?l?d?s_v6$", var.vm_avd_size))
+    error_message = "Must be a v6 D-series size matching the pattern 'Standard_D<vCPU>[a][l][d]s_v6' (e.g. 'Standard_D4s_v6', 'Standard_D4ds_v6', 'Standard_D4as_v6')."
   }
 }
