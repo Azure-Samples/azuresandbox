@@ -311,12 +311,12 @@ variable "tags" {
 
 variable "vm_avd_size" {
   type        = string
-  description = "The size of the Azure Virtual Desktop session host virtual machines: 'sessionhost1' and 'sessionhost2'."
+  description = "The size of the Azure Virtual Desktop session host virtual machines: 'sessionhost1' and 'sessionhost2'. Must be a v6 D-series size (Dsv6, Dlsv6, Ddsv6, Dldsv6 or the AMD 'a' variants), which support Trusted Launch, the NVMe disk controller and Accelerated Networking."
   default     = "Standard_D4s_v6"
 
   validation {
-    condition     = can(regex("^[a-zA-Z0-9_]+$", var.vm_avd_size))
-    error_message = "The 'vm_avd_size' must conform to Azure virtual machine size naming conventions: it can only contain alphanumeric characters and underscores (_). Examples include 'Standard_D4s_v6' or 'Standard_D8s_v6'."
+    condition     = can(regex("^Standard_D[0-9]+a?l?d?s_v6$", var.vm_avd_size))
+    error_message = "The 'vm_avd_size' must be a v6 D-series size matching the pattern 'Standard_D<vCPU>[a][l][d]s_v6' (e.g. 'Standard_D4s_v6', 'Standard_D4ds_v6', 'Standard_D4as_v6'). These sizes support Trusted Launch, the NVMe disk controller and Accelerated Networking."
   }
 }
 
