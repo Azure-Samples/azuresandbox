@@ -1,4 +1,11 @@
 param(
+    # Mirror the root main.tf install_ssms / install_mysql_workbench wiring.
+    [ValidateSet('true', 'false')]
+    [string]$ExpectSsms = 'false',
+
+    [ValidateSet('true', 'false')]
+    [string]$ExpectMysqlWorkbench = 'false',
+
     [ValidateSet('true', 'false')]
     [string]$VerboseResults = 'false'
 )
@@ -39,6 +46,7 @@ if (Test-Path $script:logPath) {
 }
 
 Write-Log "Starting unit tests for module '$moduleName' (jumpbox) on '$env:COMPUTERNAME'..."
+Write-Log ("Parameters: ExpectSsms='$ExpectSsms' ExpectMysqlWorkbench='$ExpectMysqlWorkbench'")
 
 $passed = 0
 $failed = 0
@@ -120,30 +128,41 @@ catch {
     $failed++
 }
 
-# Test 5: Software - SQL Server Management Studio installed
-$ssmsPath = Get-ChildItem 'C:\Program Files\Microsoft SQL Server Management Studio*\Release\Common7\IDE\Ssms.exe' -ErrorAction SilentlyContinue |
-    Select-Object -First 1
-if ($ssmsPath) {
-    $ssmsVersion = $ssmsPath.VersionInfo.ProductVersion
-    Write-TestResult $moduleName 'PASS' ("Software: SSMS installed at '" + $ssmsPath.FullName + "' (version: $ssmsVersion)") -SanitizedMessage 'Software: SSMS installed at ''<value>'' (version: <value>)'
-    $passed++
+# Test 5: Software - SQL Server Management Studio installed (only when mssql or vm_mssql_win is enabled)
+# Absence is not asserted when not expected: tools are intentionally not uninstalled when a module is disabled.
+if ([System.Convert]::ToBoolean($ExpectSsms)) {
+    $ssmsPath = Get-ChildItem 'C:\Program Files\Microsoft SQL Server Management Studio*\Release\Common7\IDE\Ssms.exe' -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($ssmsPath) {
+        $ssmsVersion = $ssmsPath.VersionInfo.ProductVersion
+        Write-TestResult $moduleName 'PASS' ("Software: SSMS installed at '" + $ssmsPath.FullName + "' (version: $ssmsVersion)") -SanitizedMessage 'Software: SSMS installed at ''<value>'' (version: <value>)'
+        $passed++
+    }
+    else {
+        Write-TestResult $moduleName 'FAIL' "Software: SQL Server Management Studio not found" -SanitizedMessage 'Software: SQL Server Management Studio not found'
+        $failed++
+    }
 }
 else {
-    Write-TestResult $moduleName 'FAIL' "Software: SQL Server Management Studio not found" -SanitizedMessage 'Software: SQL Server Management Studio not found'
-    $failed++
+    Write-TestResult $moduleName 'SKIP' "Software: SSMS check skipped (mssql and vm_mssql_win modules not enabled)" -SanitizedMessage 'Software: SSMS check skipped (mssql and vm_mssql_win modules not enabled)'
 }
 
-# Test 6: Software - MySQL Workbench installed
-$mysqlWbPath = Get-ChildItem 'C:\Program Files\MySQL\MySQL Workbench*\MySQL*Workbench.exe' -ErrorAction SilentlyContinue |
-    Select-Object -First 1
-if ($mysqlWbPath) {
-    $mysqlWbVersion = $mysqlWbPath.VersionInfo.ProductVersion
-    Write-TestResult $moduleName 'PASS' ("Software: MySQL Workbench installed at '" + $mysqlWbPath.FullName + "' (version: $mysqlWbVersion)") -SanitizedMessage 'Software: MySQL Workbench installed at ''<value>'' (version: <value>)'
-    $passed++
+# Test 6: Software - MySQL Workbench installed (only when mysql is enabled)
+if ([System.Convert]::ToBoolean($ExpectMysqlWorkbench)) {
+    $mysqlWbPath = Get-ChildItem 'C:\Program Files\MySQL\MySQL Workbench*\MySQL*Workbench.exe' -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($mysqlWbPath) {
+        $mysqlWbVersion = $mysqlWbPath.VersionInfo.ProductVersion
+        Write-TestResult $moduleName 'PASS' ("Software: MySQL Workbench installed at '" + $mysqlWbPath.FullName + "' (version: $mysqlWbVersion)") -SanitizedMessage 'Software: MySQL Workbench installed at ''<value>'' (version: <value>)'
+        $passed++
+    }
+    else {
+        Write-TestResult $moduleName 'FAIL' "Software: MySQL Workbench not found" -SanitizedMessage 'Software: MySQL Workbench not found'
+        $failed++
+    }
 }
 else {
-    Write-TestResult $moduleName 'FAIL' "Software: MySQL Workbench not found" -SanitizedMessage 'Software: MySQL Workbench not found'
-    $failed++
+    Write-TestResult $moduleName 'SKIP' "Software: MySQL Workbench check skipped (mysql module not enabled)" -SanitizedMessage 'Software: MySQL Workbench check skipped (mysql module not enabled)'
 }
 
 # Test 7: Software - Visual Studio Code installed
@@ -175,6 +194,27 @@ try {
 }
 catch {
     Write-TestResult $moduleName 'FAIL' "DNS: '$onpremFqdn' does not resolve" -SanitizedMessage 'DNS: ''<value>'' does not resolve'
+    Write-TestResult $moduleName 'FAIL' "Exception: $_" -SanitizedMessage 'Exception: <value>'
+    $failed++
+}
+
+# Test 9: Windows Update - Microsoft Update is registered, so Windows Update and Azure Update Manager also offer
+# updates for other Microsoft products. Set by the EnableMicrosoftUpdate run command.
+try {
+    $serviceManager = New-Object -ComObject 'Microsoft.Update.ServiceManager'
+    $microsoftUpdate = $serviceManager.Services | Where-Object { $_.ServiceID -eq '7971f918-a847-4430-9279-4a52d1efe18d' }
+
+    if ($microsoftUpdate) {
+        Write-TestResult $moduleName 'PASS' "Windows Update: Microsoft Update is registered (IsDefaultAUService: $($microsoftUpdate.IsDefaultAUService))" -SanitizedMessage 'Windows Update: Microsoft Update is registered'
+        $passed++
+    }
+    else {
+        Write-TestResult $moduleName 'FAIL' "Windows Update: Microsoft Update is not registered" -SanitizedMessage 'Windows Update: Microsoft Update is not registered'
+        $failed++
+    }
+}
+catch {
+    Write-TestResult $moduleName 'FAIL' "Windows Update: Failed to query the Windows Update service manager" -SanitizedMessage 'Windows Update: Failed to query the Windows Update service manager'
     Write-TestResult $moduleName 'FAIL' "Exception: $_" -SanitizedMessage 'Exception: <value>'
     $failed++
 }

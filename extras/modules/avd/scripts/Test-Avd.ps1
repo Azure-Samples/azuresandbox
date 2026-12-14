@@ -45,6 +45,29 @@ function Write-TestResult {
     }
     Write-Log ("[MODULE:$module] [$status] $msg")
 }
+
+function Get-RoleAssignmentAtScope {
+    # Lists role assignments for a built-in role at a scope (including inherited ones) through Azure Resource Manager only.
+    # Get-AzRoleAssignment also calls Microsoft Graph to resolve principals, which can fail with a continuous access
+    # evaluation challenge (e.g. when the client's outbound IP changes between requests).
+    param(
+        [string]$Scope,
+        [string]$RoleDefinitionName
+    )
+    $roleDefinitionId = (Get-AzRoleDefinition -Name $RoleDefinitionName -ErrorAction Stop).Id
+    $path = "$Scope/providers/Microsoft.Authorization/roleAssignments?`$filter=atScope()&api-version=2022-04-01"
+    $assignments = @()
+    while ($path) {
+        $response = Invoke-AzRestMethod -Method GET -Path $path -ErrorAction Stop
+        if ($response.StatusCode -ne 200) {
+            throw "Role assignment query returned HTTP $($response.StatusCode): $($response.Content)"
+        }
+        $content = $response.Content | ConvertFrom-Json
+        $assignments += @($content.value | Where-Object { $_.properties.roleDefinitionId -match "/$roleDefinitionId$" })
+        $path = if ($content.nextLink) { ([uri]$content.nextLink).PathAndQuery } else { $null }
+    }
+    return $assignments
+}
 #endregion
 
 #region main
@@ -251,9 +274,12 @@ try {
     if (-not $vm.SecurityProfile.UefiSettings.VTpmEnabled) { $issues += "vTPM is not enabled" }
     if ($vm.StorageProfile.OsDisk.Caching -ne 'ReadWrite') { $issues += "OsDisk Caching='$($vm.StorageProfile.OsDisk.Caching)' (expected 'ReadWrite')" }
     if ($vm.Identity.Type -notmatch 'SystemAssigned') { $issues += "Identity Type='$($vm.Identity.Type)' (expected 'SystemAssigned')" }
+    if ($vm.SecurityProfile.EncryptionAtHost -ne $true) { $issues += "EncryptionAtHost='$($vm.SecurityProfile.EncryptionAtHost)' (expected 'True')" }
+    if ($vm.StorageProfile.DiskControllerType -ne 'NVMe') { $issues += "DiskControllerType='$($vm.StorageProfile.DiskControllerType)' (expected 'NVMe')" }
+    if ($vm.StorageProfile.ImageReference.Publisher -ne 'MicrosoftWindowsDesktop' -or $vm.StorageProfile.ImageReference.Offer -ne 'office-365') { $issues += "Image='$($vm.StorageProfile.ImageReference.Publisher)/$($vm.StorageProfile.ImageReference.Offer)' (expected 'MicrosoftWindowsDesktop/office-365')" }
 
     if ($issues.Count -eq 0) {
-        Write-TestResult $moduleName 'PASS' "Personal VM '$VmNamePersonal' exists with expected config (Windows_Client, TrustedLaunch, SecureBoot, vTPM, ReadWrite cache, SystemAssigned identity)" -SanitizedMessage 'Personal VM ''<value>'' exists with expected config (Windows_Client, TrustedLaunch, SecureBoot, vTPM, ReadWrite cache, SystemAssigned identity)'
+        Write-TestResult $moduleName 'PASS' "Personal VM '$VmNamePersonal' exists with expected config (Windows_Client, TrustedLaunch, SecureBoot, vTPM, NVMe, encryption at host, office-365 image, ReadWrite cache, SystemAssigned identity)" -SanitizedMessage 'Personal VM ''<value>'' exists with expected config (Windows_Client, TrustedLaunch, SecureBoot, vTPM, NVMe, encryption at host, office-365 image, ReadWrite cache, SystemAssigned identity)'
         $passed++
     }
     else {
@@ -279,9 +305,12 @@ try {
     if (-not $vm.SecurityProfile.UefiSettings.VTpmEnabled) { $issues += "vTPM is not enabled" }
     if ($vm.StorageProfile.OsDisk.Caching -ne 'ReadWrite') { $issues += "OsDisk Caching='$($vm.StorageProfile.OsDisk.Caching)' (expected 'ReadWrite')" }
     if ($vm.Identity.Type -notmatch 'SystemAssigned') { $issues += "Identity Type='$($vm.Identity.Type)' (expected 'SystemAssigned')" }
+    if ($vm.SecurityProfile.EncryptionAtHost -ne $true) { $issues += "EncryptionAtHost='$($vm.SecurityProfile.EncryptionAtHost)' (expected 'True')" }
+    if ($vm.StorageProfile.DiskControllerType -ne 'NVMe') { $issues += "DiskControllerType='$($vm.StorageProfile.DiskControllerType)' (expected 'NVMe')" }
+    if ($vm.StorageProfile.ImageReference.Publisher -ne 'MicrosoftWindowsDesktop' -or $vm.StorageProfile.ImageReference.Offer -ne 'office-365') { $issues += "Image='$($vm.StorageProfile.ImageReference.Publisher)/$($vm.StorageProfile.ImageReference.Offer)' (expected 'MicrosoftWindowsDesktop/office-365')" }
 
     if ($issues.Count -eq 0) {
-        Write-TestResult $moduleName 'PASS' "RemoteApp VM '$VmNameRemoteapp' exists with expected config (Windows_Client, TrustedLaunch, SecureBoot, vTPM, ReadWrite cache, SystemAssigned identity)" -SanitizedMessage 'RemoteApp VM ''<value>'' exists with expected config (Windows_Client, TrustedLaunch, SecureBoot, vTPM, ReadWrite cache, SystemAssigned identity)'
+        Write-TestResult $moduleName 'PASS' "RemoteApp VM '$VmNameRemoteapp' exists with expected config (Windows_Client, TrustedLaunch, SecureBoot, vTPM, NVMe, encryption at host, office-365 image, ReadWrite cache, SystemAssigned identity)" -SanitizedMessage 'RemoteApp VM ''<value>'' exists with expected config (Windows_Client, TrustedLaunch, SecureBoot, vTPM, NVMe, encryption at host, office-365 image, ReadWrite cache, SystemAssigned identity)'
         $passed++
     }
     else {
@@ -300,9 +329,13 @@ try {
     $sessionHosts = Get-AzWvdSessionHost -ResourceGroupName $ResourceGroupName -HostPoolName $HostPoolPersonalName -ErrorAction Stop
     $match = $sessionHosts | Where-Object { $_.Name -match [regex]::Escape($VmNamePersonal) }
 
-    if ($match) {
-        Write-TestResult $moduleName 'PASS' "Personal session host '$VmNamePersonal' registered to host pool '$HostPoolPersonalName' (Status=$($match.Status))" -SanitizedMessage 'Personal session host ''<value>'' registered to host pool ''<value>'' (Status=<value>)'
+    if ($match -and $match.Status -eq 'Available') {
+        Write-TestResult $moduleName 'PASS' "Personal session host '$VmNamePersonal' registered to host pool '$HostPoolPersonalName' (Status=Available)" -SanitizedMessage 'Personal session host ''<value>'' registered to host pool ''<value>'' (Status=Available)'
         $passed++
+    }
+    elseif ($match) {
+        Write-TestResult $moduleName 'FAIL' "Personal session host '$VmNamePersonal' registered to host pool '$HostPoolPersonalName' but Status=$($match.Status) (expected 'Available')" -SanitizedMessage 'Personal session host ''<value>'' registered to host pool ''<value>'' but Status=<value> (expected ''Available'')'
+        $failed++
     }
     else {
         Write-TestResult $moduleName 'FAIL' "Personal session host '$VmNamePersonal' not found in host pool '$HostPoolPersonalName'" -SanitizedMessage 'Personal session host ''<value>'' not found in host pool ''<value>'''
@@ -320,9 +353,13 @@ try {
     $sessionHosts = Get-AzWvdSessionHost -ResourceGroupName $ResourceGroupName -HostPoolName $HostPoolRemoteappName -ErrorAction Stop
     $match = $sessionHosts | Where-Object { $_.Name -match [regex]::Escape($VmNameRemoteapp) }
 
-    if ($match) {
-        Write-TestResult $moduleName 'PASS' "RemoteApp session host '$VmNameRemoteapp' registered to host pool '$HostPoolRemoteappName' (Status=$($match.Status))" -SanitizedMessage 'RemoteApp session host ''<value>'' registered to host pool ''<value>'' (Status=<value>)'
+    if ($match -and $match.Status -eq 'Available') {
+        Write-TestResult $moduleName 'PASS' "RemoteApp session host '$VmNameRemoteapp' registered to host pool '$HostPoolRemoteappName' (Status=Available)" -SanitizedMessage 'RemoteApp session host ''<value>'' registered to host pool ''<value>'' (Status=Available)'
         $passed++
+    }
+    elseif ($match) {
+        Write-TestResult $moduleName 'FAIL' "RemoteApp session host '$VmNameRemoteapp' registered to host pool '$HostPoolRemoteappName' but Status=$($match.Status) (expected 'Available')" -SanitizedMessage 'RemoteApp session host ''<value>'' registered to host pool ''<value>'' but Status=<value> (expected ''Available'')'
+        $failed++
     }
     else {
         Write-TestResult $moduleName 'FAIL' "RemoteApp session host '$VmNameRemoteapp' not found in host pool '$HostPoolRemoteappName'" -SanitizedMessage 'RemoteApp session host ''<value>'' not found in host pool ''<value>'''
@@ -370,12 +407,10 @@ catch {
 
 # Test 13: Virtual Machine User Login role assigned on resource group
 try {
-    $vmUserLoginRole = 'fb879df8-f326-4884-b1cf-06f3ad86be52'
     $rgScope = (Get-AzResourceGroup -Name $ResourceGroupName -ErrorAction Stop).ResourceId
-    $assignments = Get-AzRoleAssignment -Scope $rgScope -ErrorAction Stop |
-        Where-Object { $_.RoleDefinitionId -match $vmUserLoginRole }
+    $assignments = @(Get-RoleAssignmentAtScope -Scope $rgScope -RoleDefinitionName 'Virtual Machine User Login')
 
-    if ($assignments) {
+    if ($assignments.Count -gt 0) {
         Write-TestResult $moduleName 'PASS' "Virtual Machine User Login role assigned on resource group '$ResourceGroupName' ($($assignments.Count) assignment(s))" -SanitizedMessage 'Virtual Machine User Login role assigned on resource group ''<value>'' (<value> assignment(s))'
         $passed++
     }
@@ -392,13 +427,10 @@ catch {
 
 # Test 14: Desktop Virtualization User role on personal app group
 try {
-    $dvuRole = '1d18fff3-a72a-46b5-b4a9-0b38a3cd7e63'
     $appGroup = Get-AzWvdApplicationGroup -ResourceGroupName $ResourceGroupName -Name $AppGroupPersonalName -ErrorAction Stop
-    $appGroupId = $appGroup.Id
-    $assignments = Get-AzRoleAssignment -Scope $appGroupId -ErrorAction Stop |
-        Where-Object { $_.RoleDefinitionId -match $dvuRole }
+    $assignments = @(Get-RoleAssignmentAtScope -Scope $appGroup.Id -RoleDefinitionName 'Desktop Virtualization User')
 
-    if ($assignments) {
+    if ($assignments.Count -gt 0) {
         Write-TestResult $moduleName 'PASS' "Desktop Virtualization User role assigned on personal app group '$AppGroupPersonalName' ($($assignments.Count) assignment(s))" -SanitizedMessage 'Desktop Virtualization User role assigned on personal app group ''<value>'' (<value> assignment(s))'
         $passed++
     }
@@ -415,13 +447,10 @@ catch {
 
 # Test 15: Desktop Virtualization User role on remoteapp app group
 try {
-    $dvuRole = '1d18fff3-a72a-46b5-b4a9-0b38a3cd7e63'
     $appGroup = Get-AzWvdApplicationGroup -ResourceGroupName $ResourceGroupName -Name $AppGroupRemoteappName -ErrorAction Stop
-    $appGroupId = $appGroup.Id
-    $assignments = Get-AzRoleAssignment -Scope $appGroupId -ErrorAction Stop |
-        Where-Object { $_.RoleDefinitionId -match $dvuRole }
+    $assignments = @(Get-RoleAssignmentAtScope -Scope $appGroup.Id -RoleDefinitionName 'Desktop Virtualization User')
 
-    if ($assignments) {
+    if ($assignments.Count -gt 0) {
         Write-TestResult $moduleName 'PASS' "Desktop Virtualization User role assigned on remoteapp app group '$AppGroupRemoteappName' ($($assignments.Count) assignment(s))" -SanitizedMessage 'Desktop Virtualization User role assigned on remoteapp app group ''<value>'' (<value> assignment(s))'
         $passed++
     }

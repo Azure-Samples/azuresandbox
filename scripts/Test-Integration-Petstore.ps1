@@ -131,7 +131,7 @@ if ($apiResponse) {
         }
 
         if (-not $apiResponse.info.version) {
-            $issues += 'info.version is empty (expected non-empty, e.g. 1.0.10)'
+            $issues += 'info.version is empty (expected non-empty, e.g. 1.0.11)'
         }
 
         if ($apiResponse.info.license.name -ne 'Apache 2.0') {

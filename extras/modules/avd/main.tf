@@ -1,7 +1,3 @@
-#region data
-data "azurerm_client_config" "current" {}
-#endregion
-
 #region common
 resource "azurerm_virtual_desktop_workspace" "this" {
   name                = module.naming_unique.names["desktop_virtualization_workspace"].name
@@ -11,10 +7,10 @@ resource "azurerm_virtual_desktop_workspace" "this" {
 }
 
 resource "azurerm_role_assignment" "vm_users" {
-  for_each           = toset(var.security_principal_object_ids)
-  scope              = var.resource_group_id
-  role_definition_id = "/subscriptions/${data.azurerm_client_config.current.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/${local.vm_user_login_role}"
-  principal_id       = each.value
+  for_each             = toset(var.security_principal_object_ids)
+  scope                = var.resource_group_id
+  role_definition_name = "Virtual Machine User Login"
+  principal_id         = each.value
 }
 
 resource "azurerm_role_assignment" "session_host_roles" {
@@ -44,10 +40,10 @@ resource "azurerm_virtual_desktop_workspace_application_group_association" "pers
 }
 
 resource "azurerm_role_assignment" "personal" {
-  for_each           = toset(var.security_principal_object_ids)
-  scope              = azurerm_virtual_desktop_application_group.personal.id
-  role_definition_id = "/subscriptions/${data.azurerm_client_config.current.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/${local.desktop_virtualization_user_role}"
-  principal_id       = each.value
+  for_each             = toset(var.security_principal_object_ids)
+  scope                = azurerm_virtual_desktop_application_group.personal.id
+  role_definition_name = "Desktop Virtualization User"
+  principal_id         = each.value
 }
 
 resource "azurerm_virtual_desktop_host_pool" "personal" {
@@ -65,7 +61,7 @@ resource "azurerm_virtual_desktop_host_pool" "personal" {
 
 resource "azurerm_virtual_desktop_host_pool_registration_info" "personal" {
   hostpool_id     = azurerm_virtual_desktop_host_pool.personal.id
-  expiration_date = time_offset.this.rfc3339 # Registration token with 2 hour expiration
+  expiration_date = time_rotating.registration_token.rotation_rfc3339
 }
 #endregion
 
@@ -86,10 +82,10 @@ resource "azurerm_virtual_desktop_workspace_application_group_association" "remo
 }
 
 resource "azurerm_role_assignment" "remoteapp" {
-  for_each           = toset(var.security_principal_object_ids)
-  scope              = azurerm_virtual_desktop_application_group.remoteapp.id
-  role_definition_id = "/subscriptions/${data.azurerm_client_config.current.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/${local.desktop_virtualization_user_role}"
-  principal_id       = each.value
+  for_each             = toset(var.security_principal_object_ids)
+  scope                = azurerm_virtual_desktop_application_group.remoteapp.id
+  role_definition_name = "Desktop Virtualization User"
+  principal_id         = each.value
 }
 
 resource "azurerm_virtual_desktop_host_pool" "remoteapp" {
@@ -107,7 +103,7 @@ resource "azurerm_virtual_desktop_host_pool" "remoteapp" {
 
 resource "azurerm_virtual_desktop_host_pool_registration_info" "remoteapp" {
   hostpool_id     = azurerm_virtual_desktop_host_pool.remoteapp.id
-  expiration_date = time_offset.this.rfc3339 # Registration token with 2 hour expiration
+  expiration_date = time_rotating.registration_token.rotation_rfc3339
 }
 
 resource "azurerm_virtual_desktop_application" "edge" {
@@ -124,8 +120,10 @@ resource "azurerm_virtual_desktop_application" "edge" {
 #endregion
 
 #region utilities
-resource "time_offset" "this" {
-  offset_hours = 2
+# Host pool registration tokens are short-lived. Rotating keeps a valid token available when a session host is
+# created on a later apply (e.g. after it is replaced), instead of reusing a token that expired after the first apply.
+resource "time_rotating" "registration_token" {
+  rotation_hours = 2
 }
 #endregion
 

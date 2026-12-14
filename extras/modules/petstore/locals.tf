@@ -3,10 +3,11 @@ locals {
   login_server  = "${local.registry_name}.azurecr.io"
 
   # The instrumented image is published to a dedicated repository, tagged with the
-  # Application Insights Java agent version so that changing the agent version
-  # naturally produces a new image and re-runs the build.
+  # source image tag and the Application Insights Java agent version (e.g.
+  # '1.0.11-3.7.10') so that changing either naturally produces a new image and
+  # re-runs the build.
   image_repository = "petstore-appinsights"
-  image_tag        = var.appinsights_agent_version
+  image_tag        = "${split(":", var.source_container_image)[1]}-${var.appinsights_agent_version}"
   image_reference  = "${local.login_server}/${local.image_repository}:${local.image_tag}"
 
   # Build script executed on jumplinux1 via azurerm_virtual_machine_run_command.

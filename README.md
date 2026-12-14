@@ -527,7 +527,7 @@ client_secret | `null` | Service principal secret. Required when `auth_mode` is 
 enable_module_avd | `false` | Enables the `avd` extra module.
 enable_module_mssql | `false` | Enables the `mssql` module.
 enable_module_mysql | `false` | Enables the `mysql` module.
-enable_module_petstore | `false` | Enables the `petstore` extra module.
+enable_module_petstore | `false` | Enables the `petstore` extra module. Requires `enable_module_vnet_app` and `enable_module_vm_jumpbox_linux`.
 enable_module_vm_jumpbox_linux | `false` | Enables the `vm-jumpbox-linux` module.
 enable_module_vm_mssql_win | `false` | Enables the `vm-mssql-win` module.
 enable_module_vnet_app | `false` | Enables the `vnet-app` module.
@@ -546,7 +546,7 @@ patch_schedule_time_zone | `UTC` | Windows time zone ID, e.g. `Pacific Standard 
 patch_schedule_windows_classifications | `["Critical", "Security", "UpdateRollup", "Definition", "Updates"]` | Windows update classifications: `Critical`, `Security`, `UpdateRollup`, `FeaturePack`, `ServicePack`, `Definition`, `Tools`, `Updates`.
 subscription_id | | Azure subscription ID for sandbox resources.
 tags | `{ costcenter = "mycostcenter", environment = "dev", project = "sand" }` | Tags applied to all sandbox resources. The `project` and `environment` keys are required and used in resource names.
-vm_avd_size | `Standard_D4s_v6` | VM size for AVD session hosts `sessionhost1` and `sessionhost2`.
+vm_avd_size | `Standard_D4s_v6` | VM size for AVD session hosts `sessionhost1` and `sessionhost2`. Must be a v6 D-series size (`Standard_D<vCPU>[a][l][d]s_v6`), which supports Trusted Launch, the NVMe disk controller and Accelerated Networking.
 vm_image_gallery_id | `null` | Resource ID of an Azure Compute Gallery with custom images, in the sandbox subscription and region. `null` uses platform images. See [Custom images](#custom-images).
 vm_jumpbox_size | `Standard_D2ls_v6` | VM size for `jumpwin1`, `jumplinux1` and `adds1`, plus `jumpwin2` and `adds2` with vnet-onprem. Must be a v6 D-series size (`Standard_D<vCPU>[a][l][d]s_v6`), which supports Trusted Launch, the NVMe disk controller and Accelerated Networking.
 vm_mssql_win_size | `Standard_D4ds_v6` | VM size for `mssqlwin1`. Must be a Ddsv6 or Edsv6 size with at least 4 vCPUs.
@@ -965,10 +965,10 @@ jumplinux1 | Linux Jumpbox VM | vm-jumpbox-linux | Ubuntu Server LTS 26.04 (Reso
 
 ### Custom Images
 
-By default the sandbox VMs (`adds1`, `jumpwin1`, `jumplinux1`, `mssqlwin1`) use **platform images** from Azure Marketplace and install their software and patches at deployment time. To shorten deployments, set `vm_image_gallery_id` in `terraform.tfvars` to an Azure Compute Gallery with **custom images** built by the [image-gallery](./extras/configurations/rg-devops-iac/modules/image-gallery/README.md) module of rg-devops-iac. Each enabled module then uses the latest version of its custom image: `adds` (vnet_shared), `jumpwin` (vnet_app), `jumplinux` (vm_jumpbox_linux) and `mssqlwin` (vm_mssql_win).
+By default the sandbox VMs (`adds1`, `jumpwin1`, `jumplinux1`, `mssqlwin1`) use **platform images** from Azure Marketplace and install their software and patches at deployment time. To shorten deployments, set `vm_image_gallery_id` in `terraform.tfvars` to an Azure Compute Gallery with **custom images** built by the [image-gallery](./extras/configurations/rg-devops-iac/modules/image-gallery/README.md) module of rg-devops-iac. Each enabled module then uses the latest version of its custom image: `adds` (vnet_shared), `jumpwin` (vnet_app), `jumplinux` (vm_jumpbox_linux) and `mssqlwin` (vm_mssql_win). With the [vnet-onprem](./extras/modules/vnet-onprem/) extra module, `adds2` and `jumpwin2` use the `adds` and `jumpwin` images too.
 
 * The gallery must be in the same subscription and region as the sandbox, and each required image definition needs a version that is replicated to that region.
-* Custom images come with their software preinstalled, so `jumpwin1` always has VS Code, SSMS and MySQL Workbench. Deployment-specific steps such as AD DS promotion, domain join and SQL Server configuration still run at deployment time.
+* Custom images come with their software preinstalled, so `jumpwin1` (and `jumpwin2`) always has VS Code, SSMS and MySQL Workbench. Deployment-specific steps such as AD DS promotion, domain join and SQL Server configuration still run at deployment time.
 * Patching, including deployment-time patching, works the same for platform images and custom images. See [Patching](#patching).
 
 ### Patching
@@ -983,7 +983,7 @@ Assessment | Every 24 hours (`AutomaticByPlatform`); results in Update Manager |
 Deployment-time patching | `installPatches` action before any run command or extension, so an update reboot can't interrupt configuration. Fast on a recently patched custom image, slow on a stale platform image. | None. Updates wait for the first scheduled window
 Product coverage | Microsoft Update enabled, so SQL Server and other Microsoft products are patched. Only Update Manager installs updates; Azure turns off Windows' own automatic updates | Configured apt repositories. Only Update Manager installs updates; Azure turns off Ubuntu's `unattended-upgrades`
 
-Scheduled patching skips VMs that are deallocated during the window, so start the sandbox VMs (`./scripts/manage-vms.sh start`) for the window or patch them on demand from Update Manager. Scheduled reboots can restart the domain controller `adds1`.
+Scheduled patching skips VMs that are deallocated during the window, so start the sandbox VMs (`./scripts/manage-vms.sh start`) for the window or patch them on demand from Update Manager. Scheduled reboots can restart the domain controller `adds1` (and `adds2` with vnet-onprem).
 
 **Trade-off:** Azure's [automatic VM guest patching](https://learn.microsoft.com/azure/virtual-machines/automatic-vm-guest-patching) doesn't support [custom images](https://learn.microsoft.com/azure/update-manager/manage-updates-customized-images), so the sandbox uses the schedule everywhere instead of only for custom images. For VMs that use supported platform images, this gives up catch-up patching after downtime, availability-first phased rollout, zero-configuration off-peak timing, and daily Ubuntu security updates. In return, every VM has one documented and tested behavior with control over the window, update types and reboots.
 

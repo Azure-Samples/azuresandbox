@@ -1,3 +1,7 @@
+# Installs the jumpwin2 RSAT Windows features. A copy of modules/vnet-app/scripts/Install-WindowsFeatures.ps1
+# (the single source shared by jumpwin1 and the pre-built jumpwin image); keep the two in sync. Runs elevated,
+# as SYSTEM under a run command, and is idempotent.
+
 #region functions
 function Write-Log {
     param( [string] $msg)
