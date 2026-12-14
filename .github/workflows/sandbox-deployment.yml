@@ -493,16 +493,17 @@ jobs:
 
       # The deployment helper moved into the github-runner module (#1053). Release-gate runs use
       # main's workflow with the release candidate checked out, so either location is accepted.
+      # The stages run the .ps1 directly (#1105); umask 077 keeps the plans and logs it writes private.
       - name: Locate deployment helper
         id: helper
         run: |
           for dir in extras/configurations/rg-devops-iac/modules/github-runner/scripts extras/configurations/rg-devops-iac/scripts; do
-            if [[ -f "$dir/Invoke-SandboxDeployment.sh" ]]; then
-              echo "path=$dir/Invoke-SandboxDeployment.sh" >> "$GITHUB_OUTPUT"
+            if [[ -f "$dir/Invoke-SandboxDeployment.ps1" ]]; then
+              echo "path=$dir/Invoke-SandboxDeployment.ps1" >> "$GITHUB_OUTPUT"
               exit 0
             fi
           done
-          echo '::error::Source checkout did not provide the deployment helper (Invoke-SandboxDeployment.sh).'
+          echo '::error::Source checkout did not provide the deployment helper (Invoke-SandboxDeployment.ps1).'
           exit 1
 
       - name: Preflight
@@ -511,7 +512,7 @@ jobs:
           SANDBOX_BACKEND_HCL: ${{ secrets.SANDBOX_BACKEND_HCL }}
           SANDBOX_TFVARS_HCL: ${{ secrets.SANDBOX_TFVARS_HCL }}
           SANDBOX_HELPER: ${{ steps.helper.outputs.path }}
-        run: bash "$SANDBOX_HELPER" preflight
+        run: umask 077; pwsh -NoLogo -NoProfile -File "$SANDBOX_HELPER" -Stage preflight
 
       # With more than one sandbox, apply runs only if every sandbox's preflight passed.
       - name: Apply
@@ -519,14 +520,14 @@ jobs:
         if: ${{ success() && env.SANDBOX_RUN_THROUGH != 'preflight' }}
         env:
           SANDBOX_HELPER: ${{ steps.helper.outputs.path }}
-        run: bash "$SANDBOX_HELPER" apply
+        run: umask 077; pwsh -NoLogo -NoProfile -File "$SANDBOX_HELPER" -Stage apply
 
       - name: Unit-test
         id: unit_test
         if: ${{ success() && env.SANDBOX_RUN_THROUGH == 'unit-test' }}
         env:
           SANDBOX_HELPER: ${{ steps.helper.outputs.path }}
-        run: bash "$SANDBOX_HELPER" unit-test
+        run: umask 077; pwsh -NoLogo -NoProfile -File "$SANDBOX_HELPER" -Stage unit-test
 
       # An artifact service outage must not fail an otherwise good deployment; the
       # structured results stay on the runner and the job summary notes the failure.
@@ -552,7 +553,7 @@ jobs:
           SANDBOX_HELPER: ${{ steps.helper.outputs.path }}
         run: |
           if [[ -n "$SANDBOX_HELPER" && -f "$SANDBOX_HELPER" ]]; then
-            bash "$SANDBOX_HELPER" summary
+            umask 077; pwsh -NoLogo -NoProfile -File "$SANDBOX_HELPER" -Stage summary
           else
             printf '## Sandbox deployment\n\nSource checkout did not provide the deployment helper. No completed stages are confirmed.\n' >> "$GITHUB_STEP_SUMMARY"
             exit 1
