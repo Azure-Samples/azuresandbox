@@ -123,40 +123,48 @@ function Invoke-SandboxCommand {
     )
     $logged = if ($LogArguments) { $LogArguments } else { $Arguments }
     Write-SandboxLog "`n[$([DateTimeOffset]::UtcNow.ToString('o'))] $($logged | ConvertTo-Json -Compress)`n"
-    $destination = $script:logPath
-    if ($OutputPath) {
-        [System.IO.File]::WriteAllText($OutputPath, '', $script:utf8)
-        $destination = $OutputPath
-    }
-    $inputPath = '/dev/null'
+    $inputBytes = [byte[]]::new(0)
+    if ($PSBoundParameters.ContainsKey('InputText')) { $inputBytes = $script:utf8.GetBytes($InputText) }
     $process = [System.Diagnostics.Process]::new()
+    $log = $null
+    $output = $null
     try {
-        if ($PSBoundParameters.ContainsKey('InputText')) {
-            $inputPath = Join-Path $script:directory 'command-input.txt'
-            [System.IO.File]::WriteAllText($inputPath, $InputText, $script:utf8)
-        }
         $info = [System.Diagnostics.ProcessStartInfo]::new()
-        $info.FileName = 'bash'
+        $info.FileName = $Arguments[0]
+        foreach ($argument in @($Arguments | Select-Object -Skip 1)) { $info.ArgumentList.Add($argument) }
         $info.UseShellExecute = $false
         $info.WorkingDirectory = $script:root
+        $info.RedirectStandardInput = $true
         $info.RedirectStandardOutput = $true
         $info.RedirectStandardError = $true
-        foreach ($argument in @(
-                (Join-Path $PSScriptRoot 'Invoke-SandboxDeployment.sh'), '--command',
-                $script:root, $script:logPath, $destination, $inputPath, '--'
-            ) + $Arguments) {
-            $info.ArgumentList.Add($argument)
-        }
         $info.Environment.Clear()
         foreach ($entry in $script:childEnvironment.GetEnumerator()) {
             $info.Environment[$entry.Key] = $entry.Value
         }
         $process.StartInfo = $info
+        # Unbuffered, so the log grows as the command writes and the progress check below sees it. Stdout and stderr
+        # share one synchronized stream when both go to the log. Output bytes are copied unchanged.
+        $log = [System.IO.Stream]::Synchronized([System.IO.FileStream]::new($script:logPath, [System.IO.FileMode]::Append,
+                [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite, 1))
+        $output = if ($OutputPath) {
+            [System.IO.FileStream]::new($OutputPath, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write,
+                [System.IO.FileShare]::ReadWrite, 1)
+        }
+        else { $log }
         $timer = [System.Diagnostics.Stopwatch]::StartNew()
         $lastSize = ([System.IO.FileInfo]::new($script:logPath)).Length
-        if (-not $process.Start()) { Stop-SandboxStage 'Command did not start.' }
-        $stdout = $process.StandardOutput.ReadToEndAsync()
-        $stderr = $process.StandardError.ReadToEndAsync()
+        try { $null = $process.Start() }
+        catch [System.ComponentModel.Win32Exception] {
+            $log.Dispose()
+            Write-SandboxLog "$($_.Exception.Message)`n[$([DateTimeOffset]::UtcNow.ToString('o'))] Exit code: 127`n"
+            if ($AllowFailure) { return 127 }
+            Stop-SandboxStage 'Command failed; see the private stage log.' 127
+        }
+        $copies = @(
+            $process.StandardOutput.BaseStream.CopyToAsync($output),
+            $process.StandardError.BaseStream.CopyToAsync($log))
+        $process.StandardInput.BaseStream.Write($inputBytes, 0, $inputBytes.Length)
+        $process.StandardInput.Close()
         while (-not $process.WaitForExit(120000)) {
             $size = ([System.IO.FileInfo]::new($script:logPath)).Length
             $health = if ($size -gt $lastSize) { 'log advancing' } else { 'no new log output; review if persistent' }
@@ -168,19 +176,23 @@ function Invoke-SandboxCommand {
                     }
                 }
                 catch [System.IO.IOException] {
-                    Write-SandboxLog "$($_ | Out-String)`n"
+                    $diagnostic = $script:utf8.GetBytes("$($_ | Out-String)`n")
+                    $log.Write($diagnostic, 0, $diagnostic.Length)
                     $size = ([System.IO.FileInfo]::new($script:logPath)).Length
                     Write-SandboxStatus "${Stage}: sanitized progress preview unavailable; see private diagnostics."
                 }
                 catch [System.UnauthorizedAccessException] {
-                    Write-SandboxLog "$($_ | Out-String)`n"
+                    $diagnostic = $script:utf8.GetBytes("$($_ | Out-String)`n")
+                    $log.Write($diagnostic, 0, $diagnostic.Length)
                     $size = ([System.IO.FileInfo]::new($script:logPath)).Length
                     Write-SandboxStatus "${Stage}: sanitized progress preview unavailable; see private diagnostics."
                 }
             }
             $lastSize = $size
         }
-        Write-SandboxLog ($stdout.GetAwaiter().GetResult() + $stderr.GetAwaiter().GetResult())
+        [System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]$copies)
+        $output.Dispose()
+        $log.Dispose()
         $code = $process.ExitCode
         Write-SandboxLog "[$([DateTimeOffset]::UtcNow.ToString('o'))] Exit code: $code`n"
         if ($AllowFailure) { return $code }
@@ -189,10 +201,9 @@ function Invoke-SandboxCommand {
         }
     }
     finally {
+        if ($output) { $output.Dispose() }
+        if ($log) { $log.Dispose() }
         $process.Dispose()
-        if ($inputPath -ne '/dev/null' -and [System.IO.File]::Exists($inputPath)) {
-            [System.IO.File]::Delete($inputPath)
-        }
     }
 }
 

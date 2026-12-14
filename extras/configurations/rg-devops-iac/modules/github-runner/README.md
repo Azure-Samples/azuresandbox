@@ -181,7 +181,6 @@ This module is organized as follows:
 │   ├── Connect-SandboxRunner.ps1         # Workflow: runs unit tests as the deployment identity
 │   ├── Invoke-RunnerPowerState.sh        # Workflow: starts and stops jumplinux2
 │   ├── Invoke-SandboxDeployment.ps1      # Workflow: runs the deployment stages
-│   ├── Invoke-SandboxDeployment.sh       # Workflow: Bash entry point for the .ps1
 │   ├── new-runner-registration-token.sh  # Administrator: gets a registration token (sourced)
 │   ├── SandboxOidc.ps1                   # Workflow: OIDC sign-in helpers
 │   ├── SandboxProgress.ps1               # Workflow: progress parsing helpers
