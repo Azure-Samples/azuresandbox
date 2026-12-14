@@ -87,7 +87,7 @@ variable "github_runner_url" {
 variable "github_runner_version" {
   type        = string
   description = "The version of the GitHub Actions runner agent to install, without the leading 'v'."
-  default     = "2.338.2"
+  default     = "2.339.0"
 
   validation {
     condition     = can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+$", var.github_runner_version))
