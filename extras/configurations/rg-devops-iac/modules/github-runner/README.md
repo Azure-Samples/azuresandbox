@@ -181,7 +181,6 @@ This module is organized as follows:
 │   ├── Connect-SandboxRunner.ps1         # Workflow: runs unit tests as the deployment identity
 │   ├── Invoke-RunnerPowerState.sh        # Workflow: starts and stops jumplinux2
 │   ├── Invoke-SandboxDeployment.ps1      # Workflow: runs the deployment stages
-│   ├── Invoke-SandboxDeployment.sh       # Workflow: Bash entry point for the .ps1
 │   ├── new-runner-registration-token.sh  # Administrator: gets a registration token (sourced)
 │   ├── SandboxOidc.ps1                   # Workflow: OIDC sign-in helpers
 │   ├── SandboxProgress.ps1               # Workflow: progress parsing helpers
@@ -211,7 +210,7 @@ github_runner_power_state_environment | | The GitHub Actions environment whose j
 github_runner_token | `null` | Ephemeral. The runner registration token. Passed to the Run Command through a write-only protected parameter, so it never lands in Terraform state or the saved plan. Required only when the runner is registered (when the Run Command is created or `github_runner_token_version` changes).
 github_runner_token_version | `1` | The version of the write-only `github_runner_token`, required because Terraform can't detect changes to write-only values.
 github_runner_url | | The GitHub repository URL to register the runner with, e.g. `https://github.com/myorg/myrepo`.
-github_runner_version | `2.338.2` | The version of the GitHub Actions runner agent to install, without the leading `v`.
+github_runner_version | `2.339.0` | The version of the GitHub Actions runner agent to install, without the leading `v`.
 location | | The Azure region where the resources will be created.
 resource_group_name | | The name of the resource group.
 tags | | The tags from the root module.
